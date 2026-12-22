@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useMemo } = React
 
     const API_PREFIX = 'dsh-worker-profiles'
-    const EXPECTED_API_VERSION = 2
+    const EXPECTED_API_VERSION = 3
 
     const DICTS = {
       en: {
@@ -104,7 +104,31 @@ window.__ModuleLoader__.load({
         newChoiceTitle: 'How do you want to create the new profile?',
         newFromScratch: 'Start from scratch (empty)',
         newFromDeveloperTemplate: 'Template: Classic Developer',
+        newFromReviewTemplate: 'Template: Code Review',
+        newFromResearchTemplate: 'Template: Research',
+        newFromWritingTemplate: 'Template: Writing',
         apiMismatch: 'The plugin backend is running an older version. Restart DSH Desktop to finish updating.',
+        searchModels: 'Filter…',
+        noMatches: 'No matching option.',
+        effortDefault: 'Default',
+        effortLow: 'Low',
+        effortMedium: 'Medium',
+        effortHigh: 'High',
+        readOnly: 'Read-only role (deny write & shell tools)',
+        readOnlyHint: 'Automatically blocks write/edit/delete/shell tools for this worker without listing tool names manually.',
+        schemaPresetPlan: 'Plan',
+        schemaPresetReview: 'Review',
+        schemaPresetExplore: 'Explore',
+        schemaPresetClear: 'Clear',
+        schemaCheckOk: 'JSON Schema check passed',
+        schemaCheckFail: 'JSON Schema check failed: {error}',
+        historyTitle: 'Recent role_run executions ({n})',
+        historyEmpty: 'No role_run executions recorded in this session yet.',
+        historyTime: 'Time',
+        historyRole: 'Role',
+        historyModel: 'Model',
+        historyDuration: 'Duration',
+        historyStatus: 'Status',
       },
       it: {
         title: 'Profili worker',
@@ -193,7 +217,31 @@ window.__ModuleLoader__.load({
         newChoiceTitle: 'Come vuoi creare il nuovo profilo?',
         newFromScratch: 'Parti da zero (vuoto)',
         newFromDeveloperTemplate: 'Template: Developer classico',
+        newFromReviewTemplate: 'Template: Code Review',
+        newFromResearchTemplate: 'Template: Research',
+        newFromWritingTemplate: 'Template: Writing',
         apiMismatch: 'Il backend del plugin sta eseguendo una versione precedente. Riavvia DSH Desktop per completare l\'aggiornamento.',
+        searchModels: 'Filtra…',
+        noMatches: 'Nessun risultato.',
+        effortDefault: 'Default',
+        effortLow: 'Basso',
+        effortMedium: 'Medio',
+        effortHigh: 'Alto',
+        readOnly: 'Ruolo solo lettura (nega tool di scrittura e shell)',
+        readOnlyHint: 'Blocca automaticamente i tool di scrittura/modifica/eliminazione/shell per questo worker senza indicarli a mano.',
+        schemaPresetPlan: 'Piano',
+        schemaPresetReview: 'Review',
+        schemaPresetExplore: 'Esplorazione',
+        schemaPresetClear: 'Svuota',
+        schemaCheckOk: 'Validazione JSON Schema superata',
+        schemaCheckFail: 'JSON Schema non valido: {error}',
+        historyTitle: 'Esecuzioni recenti role_run ({n})',
+        historyEmpty: 'Nessuna esecuzione role_run registrata finora.',
+        historyTime: 'Ora',
+        historyRole: 'Ruolo',
+        historyModel: 'Modello',
+        historyDuration: 'Durata',
+        historyStatus: 'Esito',
       },
     }
 
@@ -806,11 +854,21 @@ window.__ModuleLoader__.load({
      * uses, instead of a native `<select>` whose size and popup cannot follow
      * the theme.
      */
-    function FieldSelect({ value, options, placeholder, disabled, onChange }) {
+    function FieldSelect({ value, options, placeholder, disabled, searchable, onChange }) {
       const [open, setOpen] = useState(false)
       const [rect, setRect] = useState(null)
+      const [query, setQuery] = useState('')
+      const showSearch = searchable === true || (searchable !== false && (options || []).length > 8)
       const current = (options || []).find((option) => option.value === value)
       const label = current ? current.label : (placeholder || '')
+      const needle = query.trim().toLowerCase()
+      const filtered = needle
+        ? (options || []).filter((option) => `${option.label || ''} ${option.group || ''} ${option.value || ''}`.toLowerCase().includes(needle))
+        : (options || [])
+
+      useEffect(() => {
+        if (!open && query) setQuery('')
+      }, [open])
 
       useEffect(() => {
         if (!open) return
@@ -843,8 +901,21 @@ window.__ModuleLoader__.load({
       }, [open])
 
       const rows = []
+      if (showSearch) {
+        rows.push(h('div', { key: '__search', style: { position: 'sticky', top: 0, padding: '4px', background: 'var(--dsw-menu-surface-fill, var(--dsw-alias-bg-overlay))', zIndex: 1 } },
+          h('input', {
+            type: 'search',
+            className: 'dsh-wp-select-search',
+            placeholder: 'Filter…',
+            value: query,
+            style: { ...S.input, minHeight: '28px', padding: '4px 8px', fontSize: '12px' },
+            onMouseDown: (event) => event.stopPropagation?.(),
+            onClick: (event) => event.stopPropagation?.(),
+            onChange: (event) => setQuery(event.target.value),
+          })))
+      }
       let group = null
-      for (const option of options || []) {
+      for (const option of filtered) {
         if (option.group && option.group !== group) {
           group = option.group
           rows.push(h('div', { key: `group:${group}`, className: 'dsh-wp-label' }, group))
@@ -862,6 +933,9 @@ window.__ModuleLoader__.load({
         },
         h('span', { className: 'dsh-wp-check' }, option.value === value ? '✓' : ''),
         h('span', { className: 'dsh-wp-text' }, option.label)))
+      }
+      if (!filtered.length) {
+        rows.push(h('div', { key: '__empty_filter', className: 'dsh-wp-label' }, '—'))
       }
 
       const field = h('button', {
@@ -946,7 +1020,7 @@ window.__ModuleLoader__.load({
       }
       const schemaIssue = schemaError(schemaDraft)
 
-      const idleTest = { pending: false, done: false, text: '', finish: '', model: '', elapsedMs: null, error: '' }
+      const idleTest = { pending: false, done: false, text: '', finish: '', model: '', elapsedMs: null, error: '', schemaCheck: null }
       const [test, setTest] = useState(idleTest)
 
       const runTest = () => {
@@ -961,6 +1035,7 @@ window.__ModuleLoader__.load({
             finish: String(result?.finish || ''),
             model: String(result?.model || ''),
             elapsedMs: Number.isFinite(result?.elapsedMs) ? result.elapsedMs : null,
+            schemaCheck: result?.schemaCheck || null,
           }))
           .catch((caught) => setTest({
             ...idleTest,
@@ -1019,15 +1094,32 @@ window.__ModuleLoader__.load({
         }),
         hasPreset ? h('span', { style: S.hint }, t('presetOverridesRole')) : null)
 
+      const effortOptions = [
+        { value: '', label: t('effortDefault') },
+        { value: 'low', label: t('effortLow') },
+        { value: 'medium', label: t('effortMedium') },
+        { value: 'high', label: t('effortHigh') },
+      ]
       const effort = h('label', { style: S.field },
         h('span', { style: S.label }, t('roleEffort')),
-        h('input', {
-          style: S.input,
-          maxLength: 40,
+        h(FieldSelect, {
+          searchable: false,
           value: role.model?.effort || '',
-          placeholder: 'default',
-          onChange: (event) => set({ model: { ...(role.model || {}), effort: event.target.value } }),
+          options: effortOptions,
+          placeholder: t('effortDefault'),
+          onChange: (next) => set({ model: { ...(role.model || {}), effort: next } }),
         }))
+
+      const readOnlyToggle = h('label', { style: { ...S.field, display: 'flex', flexDirection: 'column', gap: '2px', opacity: hasPreset ? 0.55 : 1 } },
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 500, cursor: hasPreset ? 'default' : 'pointer' } },
+          h('input', {
+            type: 'checkbox',
+            disabled: hasPreset,
+            checked: Boolean(role.readOnly),
+            onChange: (event) => set({ readOnly: Boolean(event?.target?.checked) }),
+          }),
+          t('readOnly')),
+        h('span', { style: S.hint }, t('readOnlyHint')))
 
       const tools = h('div', { style: S.row },
         h('label', { style: S.field },
@@ -1082,8 +1174,41 @@ window.__ModuleLoader__.load({
 
       // Invalid text stays local, so the inline error is the only feedback the
       // role needs; the page disables Save until it parses again.
+      const SCHEMA_PRESETS = {
+        plan: {
+          type: 'object',
+          properties: {
+            goal: { type: 'string' },
+            steps: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, acceptance: { type: 'string' } }, required: ['title', 'acceptance'] } },
+          },
+          required: ['goal', 'steps'],
+        },
+        review: {
+          type: 'object',
+          properties: {
+            verdict: { type: 'string', enum: ['accept', 'minor_revisions', 'major_revisions', 'reject'] },
+            flaws: { type: 'array', items: { type: 'object', properties: { severity: { type: 'string', enum: ['critical', 'major', 'minor'] }, issue: { type: 'string' }, fix: { type: 'string' } }, required: ['severity', 'issue', 'fix'] } },
+          },
+          required: ['verdict', 'flaws'],
+        },
+        explore: {
+          type: 'object',
+          properties: {
+            files: { type: 'array', items: { type: 'string' } },
+            symbols: { type: 'array', items: { type: 'string' } },
+            notes: { type: 'string' },
+          },
+          required: ['files', 'notes'],
+        },
+      }
+      const schemaPresetBar = h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', margin: '0 0 6px' } },
+        h('button', { type: 'button', style: S.buttonGhost, onClick: () => changeSchema(JSON.stringify(SCHEMA_PRESETS.plan, null, 2)) }, t('schemaPresetPlan')),
+        h('button', { type: 'button', style: S.buttonGhost, onClick: () => changeSchema(JSON.stringify(SCHEMA_PRESETS.review, null, 2)) }, t('schemaPresetReview')),
+        h('button', { type: 'button', style: S.buttonGhost, onClick: () => changeSchema(JSON.stringify(SCHEMA_PRESETS.explore, null, 2)) }, t('schemaPresetExplore')),
+        schemaDraft.trim() ? h('button', { type: 'button', style: S.buttonGhost, onClick: () => changeSchema('') }, t('schemaPresetClear')) : null)
       const schemaField = h('label', { style: S.field },
         h('span', { style: S.label }, t('outputSchema')),
+        schemaPresetBar,
         h('textarea', {
           style: { ...S.textarea, minHeight: '96px' },
           value: schemaDraft,
@@ -1094,16 +1219,24 @@ window.__ModuleLoader__.load({
         h('span', { style: S.hint }, t('outputSchemaHint')),
         schemaIssue ? h('span', { style: { ...S.hint, color: C.error }, role: 'alert' }, t(schemaIssue)) : null)
 
+      const schemaCheckNote = test.schemaCheck?.checked
+        ? h('div', {
+            style: { ...S.hint, color: test.schemaCheck.ok ? C.success : C.error, margin: '0 0 4px' },
+            role: test.schemaCheck.ok ? 'status' : 'alert',
+          }, test.schemaCheck.ok ? t('schemaCheckOk') : t('schemaCheckFail', { error: test.schemaCheck.error || '' }))
+        : null
+
       const testResult = !test.done ? null : h('div', { style: { margin: '10px 0 0' } },
         test.error
           ? h('div', { style: { ...S.errorBox, margin: '0 0 6px' } }, `${t('error')}: ${test.error}`)
           : h('div', { style: { whiteSpace: 'pre-wrap', fontSize: '13px', lineHeight: '20px', color: C.text, margin: '0 0 6px' } }, test.text),
+        schemaCheckNote,
         test.error
           ? null
           : h('div', { style: { ...S.hint, margin: '0 0 2px' } }, `${test.model || '—'} · ${test.elapsedMs ?? 0} ms`),
         h('div', { style: S.hint }, t('testNoTools')))
 
-      return h('div', { style: S.role }, header, nameAndModel, description, instructions, effort, contextAndPreset, schemaField, tools, testResult)
+      return h('div', { style: S.role }, header, nameAndModel, description, instructions, effort, contextAndPreset, readOnlyToggle, schemaField, tools, testResult)
     }
 
     function WorkerProfilesPage({ ctx }) {
@@ -1120,6 +1253,7 @@ window.__ModuleLoader__.load({
       const [schemaTexts, setSchemaTexts] = useState({})
       const [genOpen, setGenOpen] = useState(false)
       const [newOpen, setNewOpen] = useState(false)
+      const [historyOpen, setHistoryOpen] = useState(false)
       const [genDesc, setGenDesc] = useState('')
       const [genModel, setGenModel] = useState('')
       const [generating, setGenerating] = useState(false)
@@ -1522,10 +1656,37 @@ window.__ModuleLoader__.load({
         h('div', { style: { ...S.bar, margin: 0 } },
           h('button', { type: 'button', style: S.buttonPrimary, disabled: busy, onClick: () => create('') }, t('newFromScratch')),
           h('button', { type: 'button', style: S.button, disabled: busy, onClick: () => create('developer') }, t('newFromDeveloperTemplate')),
+          h('button', { type: 'button', style: S.button, disabled: busy, onClick: () => create('review') }, t('newFromReviewTemplate')),
+          h('button', { type: 'button', style: S.button, disabled: busy, onClick: () => create('research') }, t('newFromResearchTemplate')),
+          h('button', { type: 'button', style: S.button, disabled: busy, onClick: () => create('writing') }, t('newFromWritingTemplate')),
           h('button', { type: 'button', style: S.buttonGhost, disabled: busy, onClick: () => setNewOpen(false) }, t('generateCancel'))))
 
+      const renderHistory = () => {
+        const items = data?.runHistory || []
+        const toggle = h('button', {
+          type: 'button',
+          style: { ...S.buttonGhost, fontSize: '13px', fontWeight: 500, color: C.text, padding: 0, height: 'auto' },
+          onClick: () => setHistoryOpen((open) => !open),
+        }, `${historyOpen ? '▾' : '▸'} ${t('historyTitle', { n: items.length })}`)
+        if (!historyOpen) return h('div', { style: S.section }, toggle)
+        if (!items.length) return h('div', { style: S.section }, toggle, h('div', { style: { ...S.status, marginTop: '8px' } }, t('historyEmpty')))
+        const head = h('thead', null, h('tr', null,
+          h('th', { style: S.th }, t('historyTime')),
+          h('th', { style: S.th }, t('historyRole')),
+          h('th', { style: S.th }, t('historyModel')),
+          h('th', { style: S.th }, t('historyDuration')),
+          h('th', { style: S.th }, t('historyStatus'))))
+        const body = items.map((entry, idx) => h('tr', { key: `${entry.at || idx}:${idx}` },
+          h('td', { style: S.td }, String(entry.at || '').slice(11, 19) || '—'),
+          h('td', { style: S.td }, entry.role || '—'),
+          h('td', { style: S.td }, `${entry.provider || '?'}/${entry.model || '?'}`),
+          h('td', { style: S.td }, `${entry.elapsedMs ?? 0} ms`),
+          h('td', { style: { ...S.td, color: entry.status === 'ok' ? C.success : C.error } }, entry.status || '?')))
+        return h('div', { style: S.section }, toggle, h('table', { style: { ...S.table, marginTop: '8px' } }, head, h('tbody', null, body)))
+      }
+
       return h('div', { className: 'dsh-wp-page', style: S.page }, h('style', null, PAGE_CSS), header, toolbar, newProfilePanel, generatePanel,
-        h('div', { style: S.layout }, renderList(), h('div', null, renderEditor(), renderAssignments())))
+        h('div', { style: S.layout }, renderList(), h('div', null, renderEditor(), renderAssignments(), renderHistory())))
     }
 
     return {

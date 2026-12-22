@@ -523,12 +523,44 @@ findButton(genDoneNodes, 'Nuovo profilo').props.onClick()
 const newChoiceNodes = await renderPage()
 const tplBtn = findButton(newChoiceNodes, 'Template: Developer classico')
 check('new profile offers classic developer template', Boolean(tplBtn))
+check('new profile offers review, research, and writing templates', Boolean(findButton(newChoiceNodes, 'Template: Code Review')) && Boolean(findButton(newChoiceNodes, 'Template: Research')) && Boolean(findButton(newChoiceNodes, 'Template: Writing')))
 tplBtn.props.onClick()
 await wait(200)
 const afterTplNodes = await renderPage()
 const afterTplText = afterTplNodes.map(textOf).join('\n')
 check('developer template added alongside existing profiles', afterTplText.includes('Developer') && afterTplText.includes('CPU ISCA Team'))
 check('developer template editor shows all 4 classic roles', ['Planner', 'Implementer', 'Tester', 'Reviewer'].every((roleName) => afterTplText.includes(roleName)), afterTplText.slice(-300))
+
+// Editor conveniences: schema presets, read-only toggle, collapsible history.
+check('schema preset buttons rendered', Boolean(findButton(afterTplNodes, 'Piano')) && Boolean(findButton(afterTplNodes, 'Review')) && Boolean(findButton(afterTplNodes, 'Esplorazione')))
+check('read-only checkbox rendered', afterTplNodes.some((node) => node.type === 'input' && node.props?.type === 'checkbox'))
+const historyToggle = afterTplNodes.find((node) => node.type === 'button' && textOf(node).includes('Esecuzioni recenti'))
+check('history toggle button rendered', Boolean(historyToggle))
+historyToggle.props.onClick()
+const historyNodes = await renderPage()
+check('history panel expands cleanly', historyNodes.map(textOf).join('\n').includes('Nessuna esecuzione role_run'))
+
+// Clicking a different schema preset (Esplorazione on Planner) fills the textarea and makes Save enabled.
+findButton(historyNodes, 'Esplorazione').props.onClick()
+const presetAppliedNodes = await renderPage()
+const filledSchema = presetAppliedNodes.find((node) => node.type === 'textarea' && String(node.props?.value || '').includes('"symbols"'))
+check('schema preset fills JSON Schema textarea', Boolean(filledSchema))
+const saveAfterPreset = findButton(presetAppliedNodes, 'Salva modifiche')
+check('schema preset marks profile dirty', Boolean(saveAfterPreset) && !saveAfterPreset.props?.disabled)
+
+// Dirty guard cancels creating/duplicating when user declines confirmDiscard.
+sandbox.window.confirm = () => false
+const profilesBeforeCancel = (await hostRequest('GET', '/state')).profiles.length
+findButton(presetAppliedNodes, 'Copia').props.onClick()
+await wait(120)
+const profilesAfterCancel = (await hostRequest('GET', '/state')).profiles.length
+check('dirty guard cancels duplicate when confirm is false', profilesAfterCancel === profilesBeforeCancel, `${profilesBeforeCancel} -> ${profilesAfterCancel}`)
+sandbox.window.confirm = () => true
+
+// Clearing the schema preset restores an empty schema textarea.
+findButton(presetAppliedNodes, 'Svuota').props.onClick()
+const clearedNodes = await renderPage()
+check('schema Clear button empties textarea', clearedNodes.some((node) => node.type === 'textarea' && String(node.props?.placeholder || '').includes('"type": "object"') && node.props?.value === ''))
 
 console.log('')
 if (failures.length) {

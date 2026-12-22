@@ -29,11 +29,15 @@ export const inject = ['tools', 'systemPrompt', 'webServer']
  */
 const API_PREFIX = '/dsh-worker-profiles'
 /** Contract version served by the host HTTP API, checked by the client. */
-const API_VERSION = 2
+const API_VERSION = 3
 /** File name inside the DSH home. */
 const STATE_FILE = 'worker-profiles.json'
 /** Tools that delegate without naming a worker role. */
 const GENERIC_DELEGATION = new Set(['subagent', 'subagent_fork', 'delegate_with_policy', 'workflow'])
+/** Tools denied when a role enables the read-only toggle. */
+const READ_ONLY_DENY_TOOLS = ['write_file', 'edit_file', 'delete_file', 'run_command', 'bash', 'shell', 'write', 'edit', 'apply_patch']
+/** Maximum number of recent role_run executions kept in memory. */
+const RUN_HISTORY_LIMIT = 50
 /** Prompt section order for the orchestrator guidance of the active profile. */
 const ORCHESTRATOR_SECTION_ORDER = 10
 /** Prompt section order for the team description. */
@@ -123,6 +127,37 @@ const HOST_DICTS = {
     tplDevTesterInstr: 'Run relevant tests and report commands, outcome, and error logs. Never claim success without output.',
     tplDevReviewerDesc: 'Reviews the diff for bugs, edge cases and regressions.',
     tplDevReviewerInstr: 'List concrete defects with severity and suggested fix without rewriting everything.',
+    templateReviewName: 'Code Review',
+    templateReviewDesc: 'Multi-angle code review: security, bugs, architecture and test coverage.',
+    tplRevBugDesc: 'Finds bugs, edge cases and security vulnerabilities.',
+    tplRevBugInstr: 'Inspect the diff for logic bugs, injection/auth flaws, race conditions and unhandled errors. Report severity, location and fix.',
+    tplRevArchDesc: 'Checks design quality, coupling and maintainability.',
+    tplRevArchInstr: 'Evaluate modularity, API boundaries, naming and unnecessary complexity. Keep recommendations concrete.',
+    tplRevTestDesc: 'Audits test coverage and missing assertions.',
+    tplRevTestInstr: 'Identify untested paths, brittle tests and missing edge-case coverage.',
+    templateResearchName: 'Research',
+    templateResearchDesc: 'Structured research workflow: literature review, hypotheses, analysis and peer review.',
+    tplResLitDesc: 'Finds and compares relevant sources, baselines and gaps.',
+    tplResLitInstr: 'Separate direct evidence from inference. Cite title, year, venue or URL for key claims.',
+    tplResPlanDesc: 'Formulates hypotheses, research questions and evaluation plans.',
+    tplResPlanInstr: 'List assumptions, risks, metrics and falsifiable experiments before recommending a direction.',
+    tplResAnalystDesc: 'Writes scripts to parse data, run statistics and generate plots.',
+    tplResAnalystInstr: 'Deliver reproducible scripts with run commands and expected outputs. Note data limits.',
+    tplResReviewDesc: 'Critically reviews methodology, claims and evidence.',
+    tplResReviewInstr: 'Flag weak assumptions, missing baselines and overclaiming with concrete severity and fixes.',
+    templateWritingName: 'Writing',
+    templateWritingDesc: 'Editorial workflow: outline, drafting, fact checking and final editing.',
+    tplWriOutlineDesc: 'Builds a clear structure, narrative flow and key takeaways.',
+    tplWriOutlineInstr: 'Organize sections logically for the target audience and define each section goal.',
+    tplWriDraftDesc: 'Writes clear, accurate prose from the outline and notes.',
+    tplWriDraftInstr: 'Write concisely with concrete details. Do not invent facts or numbers not present in the task.',
+    tplWriFactDesc: 'Verifies factual claims, numbers and references.',
+    tplWriFactInstr: 'Check every factual claim and highlight unsupported or ambiguous statements.',
+    tplWriEditDesc: 'Polishes clarity, tone, grammar and brevity.',
+    tplWriEditInstr: 'Tighten wording, remove redundancy and preserve the author voice.',
+    errSchemaNotObject: 'Output must be a valid JSON object matching the role schema.',
+    errSchemaMissingReq: 'Missing required field(s): {fields}.',
+    testSchemaHint: '\n\nReturn ONLY a valid JSON object matching this JSON Schema:\n{schema}',
   },
   it: {
     unassigned: 'non assegnato',
@@ -201,6 +236,37 @@ const HOST_DICTS = {
     tplDevTesterInstr: 'Esegui i test pertinenti e riporta comandi, esito e log degli errori. Non dichiarare successo senza output.',
     tplDevReviewerDesc: 'Revisiona il diff cercando bug, edge case e regressioni.',
     tplDevReviewerInstr: 'Elenca i difetti concreti con gravità e correzione proposta senza riscrivere tutto.',
+    templateReviewName: 'Code Review',
+    templateReviewDesc: 'Review del codice da più angolazioni: sicurezza, bug, architettura e copertura test.',
+    tplRevBugDesc: 'Cerca bug, edge case e vulnerabilità di sicurezza.',
+    tplRevBugInstr: 'Ispeziona il diff cercando bug logici, problemi di sicurezza, race condition ed errori non gestiti. Riporta gravità, punto e fix.',
+    tplRevArchDesc: 'Verifica qualità del design, accoppiamento e manutenibilità.',
+    tplRevArchInstr: 'Valuta modularità, confini API, naming e complessità inutile. Proponi interventi concreti.',
+    tplRevTestDesc: 'Audita la copertura dei test e le asserzioni mancanti.',
+    tplRevTestInstr: 'Individua percorsi non testati, test fragili e casi limite mancanti.',
+    templateResearchName: 'Research',
+    templateResearchDesc: 'Flusso di ricerca strutturato: letteratura, ipotesi, analisi e peer review.',
+    tplResLitDesc: 'Cerca e confronta fonti rilevanti, baseline e gap.',
+    tplResLitInstr: 'Distingui evidenza diretta e inferenze. Cita titolo, anno, venue o URL per ogni affermazione chiave.',
+    tplResPlanDesc: 'Formula ipotesi, domande di ricerca e piani di valutazione.',
+    tplResPlanInstr: 'Elenca assunzioni, rischi, metriche ed esperimenti falsificabili prima di proporre una direzione.',
+    tplResAnalystDesc: 'Scrive script per analisi dati, statistiche e grafici.',
+    tplResAnalystInstr: 'Consegna script riproducibili con comandi di esecuzione e output atteso. Segnala limiti dei dati.',
+    tplResReviewDesc: 'Revisiona criticamente metodologia, claim ed evidenze.',
+    tplResReviewInstr: 'Segnala assunzioni deboli, baseline mancanti e sovrastime con gravità e correzione.',
+    templateWritingName: 'Writing',
+    templateWritingDesc: 'Flusso editoriale: scaletta, stesura, fact-checking e revisione finale.',
+    tplWriOutlineDesc: 'Costruisce struttura chiara, flusso narrativo e punti chiave.',
+    tplWriOutlineInstr: 'Organizza le sezioni in modo logico per il pubblico target e definisci lo obiettivo di ciascuna.',
+    tplWriDraftDesc: 'Scrive testo chiaro e accurato partendo da scaletta e note.',
+    tplWriDraftInstr: 'Scrivi in modo conciso e concreto. Non inventare fatti o numeri assenti nel task.',
+    tplWriFactDesc: 'Verifica affermazioni fattuali, numeri e riferimenti.',
+    tplWriFactInstr: 'Controlla ogni affermazione fattuale ed evidenzia passaggi ambigui o non supportati.',
+    tplWriEditDesc: 'Rifinisce chiarezza, tono, grammatica e sintesi.',
+    tplWriEditInstr: 'Asciuga le frasi, rimuovi ridondanze e preserva la voce dell\'autore.',
+    errSchemaNotObject: 'L\'output deve essere un oggetto JSON valido conforme allo schema del ruolo.',
+    errSchemaMissingReq: 'Campi obbligatori mancanti: {fields}.',
+    testSchemaHint: '\n\nRestituisci SOLO un oggetto JSON valido conforme a questo JSON Schema:\n{schema}',
   },
 }
 
@@ -275,6 +341,7 @@ function normalizeRole(input, index) {
     // A fork role inherits this conversation; a fresh role starts empty.
     context: role.context === 'fork' ? 'fork' : 'fresh',
     preset: text(role.preset, 160),
+    readOnly: Boolean(role.readOnly),
     outputSchema: normalizeSchema(role.outputSchema, typeof role.name === 'string' ? role.name : ''),
     model: {
       provider: text(model.provider, 120),
@@ -345,6 +412,8 @@ export function apply(ctx) {
   let writeChain = Promise.resolve()
   /** Cached model catalog. */
   let catalogCache = { at: 0, routes: [] }
+  /** In-memory history of recent role_run executions. */
+  const runHistory = []
   /** Seeding promise so two early requests do not create profiles twice. */
   let seeding = null
   /** Set while the plugin context is being disposed (HMR reload, unload). */
@@ -745,7 +814,21 @@ export function apply(ctx) {
         // result can be handed back inside this tool result.
         const delivery = role.outputSchema ? 'caller' : 'parent'
         const childId = randomUUID()
+        const startedAt = Date.now()
         pinned.set(childId, { role, profileId: profile.id })
+        const recordRun = (status, errorText = '') => {
+          runHistory.unshift({
+            at: new Date().toISOString(),
+            profile: current.name,
+            role: role.name,
+            provider: model.provider,
+            model: model.model,
+            elapsedMs: Date.now() - startedAt,
+            status,
+            ...(errorText ? { error: String(errorText).slice(0, 240) } : {}),
+          })
+          if (runHistory.length > RUN_HISTORY_LIMIT) runHistory.length = RUN_HISTORY_LIMIT
+        }
         try {
           const activation = await subagents.startActivation({
             childId,
@@ -761,9 +844,21 @@ export function apply(ctx) {
           })
           const worker = activation.childId || childId
           const base = { worker, name: activation.name, role: role.name, provider: model.provider, model: model.model }
-          if (delivery === 'parent') return base
+          if (delivery === 'parent') {
+            recordRun('ok')
+            return base
+          }
           const result = await activation.result
-          return { ...base, result: result?.structured ?? null }
+          const structured = result?.structured ?? null
+          if (structured === null || structured === undefined) {
+            recordRun('schema_mismatch', t('roleRunNoSchemaResult'))
+          } else {
+            recordRun('ok')
+          }
+          return { ...base, result: structured }
+        } catch (error) {
+          recordRun('error', error?.message || error)
+          throw error
         } finally {
           pinned.delete(childId)
         }
@@ -827,7 +922,7 @@ export function apply(ctx) {
       text: roleHeader(role),
     })))
     const allow = role.tools?.allow || []
-    const deny = role.tools?.deny || []
+    const deny = [...new Set([...(role.tools?.deny || []), ...(role.readOnly ? READ_ONLY_DENY_TOOLS : [])])]
     if (allow.length || deny.length) {
       disposers.push(agent.ctx.effect(() => agent.ctx.tools.restrict({ ...(allow.length ? { allow } : {}), ...(deny.length ? { deny } : {}) })))
     }
@@ -1139,33 +1234,101 @@ export function apply(ctx) {
     return seeding
   }
 
-  function buildClassicDeveloperTemplate(routes) {
+  function buildTemplateProfile(template, routes) {
     const pick = (index) => routes[index % Math.max(routes.length, 1)] || { provider: '', model: '' }
-    const findModel = (pattern) => routes.find((entry) => pattern.test(`${entry.provider}/${entry.model} ${entry.name || ''}`))
+    const findModel = (pattern, excludeProvider = '') => routes.find((entry) => {
+      if (excludeProvider && entry.provider === excludeProvider) return false
+      return pattern.test(`${entry.provider}/${entry.model} ${entry.name || ''}`)
+    })
     const fast = findModel(/flash|mini|haiku|fast|lite/i) || pick(0)
     const strong = findModel(/pro|opus|sonnet|reasoner|r1|max|ultra/i) || pick(1)
+    const cross = findModel(/pro|opus|sonnet|reasoner|r1|max|ultra/i, strong.provider)
+      || routes.find((entry) => entry.provider && entry.provider !== strong.provider)
+      || strong
     const modelOf = (route, effort = '') => (route?.provider && route?.model
       ? { provider: route.provider, model: route.model, effort }
       : { provider: '', model: '', effort: '' })
-    const makeRole = (roleName, description, instructions, model) => normalizeRole({
+    const makeRole = (roleName, description, instructions, model, extra = {}) => normalizeRole({
       name: roleName,
       description,
       instructions,
       model,
       context: 'fresh',
+      readOnly: Boolean(extra.readOnly),
+      outputSchema: extra.outputSchema || null,
       tools: { allow: [], deny: [] },
     }, 0)
+
+    const planSchema = {
+      type: 'object',
+      properties: {
+        goal: { type: 'string' },
+        steps: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, acceptance: { type: 'string' } }, required: ['title', 'acceptance'] } },
+      },
+      required: ['goal', 'steps'],
+    }
+    const reviewSchema = {
+      type: 'object',
+      properties: {
+        verdict: { type: 'string', enum: ['accept', 'minor_revisions', 'major_revisions', 'reject'] },
+        flaws: { type: 'array', items: { type: 'object', properties: { severity: { type: 'string', enum: ['critical', 'major', 'minor'] }, issue: { type: 'string' }, fix: { type: 'string' } }, required: ['severity', 'issue', 'fix'] } },
+      },
+      required: ['verdict', 'flaws'],
+    }
+
+    if (template === 'review') {
+      return normalizeProfile({
+        name: uniqueProfileName(t('templateReviewName')),
+        description: t('templateReviewDesc'),
+        orchestrator: fast.provider ? { provider: fast.provider, model: fast.model, effort: 'low' } : null,
+        roles: [
+          makeRole('Bug & Security', t('tplRevBugDesc'), t('tplRevBugInstr'), modelOf(strong, 'high'), { readOnly: true, outputSchema: reviewSchema }),
+          makeRole('Architecture', t('tplRevArchDesc'), t('tplRevArchInstr'), modelOf(cross, 'high'), { readOnly: true, outputSchema: reviewSchema }),
+          makeRole('Test Auditor', t('tplRevTestDesc'), t('tplRevTestInstr'), modelOf(fast, 'medium'), { readOnly: true }),
+        ],
+      })
+    }
+    if (template === 'research') {
+      return normalizeProfile({
+        name: uniqueProfileName(t('templateResearchName')),
+        description: t('templateResearchDesc'),
+        orchestrator: fast.provider ? { provider: fast.provider, model: fast.model, effort: 'low' } : null,
+        roles: [
+          makeRole('Literature Scout', t('tplResLitDesc'), t('tplResLitInstr'), modelOf(fast, 'medium'), { readOnly: true }),
+          makeRole('Hypothesis Planner', t('tplResPlanDesc'), t('tplResPlanInstr'), modelOf(strong, 'high'), { readOnly: true, outputSchema: planSchema }),
+          makeRole('Analyst', t('tplResAnalystDesc'), t('tplResAnalystInstr'), modelOf(fast, 'medium')),
+          makeRole('Peer Reviewer', t('tplResReviewDesc'), t('tplResReviewInstr'), modelOf(cross, 'high'), { readOnly: true, outputSchema: reviewSchema }),
+        ],
+      })
+    }
+    if (template === 'writing') {
+      return normalizeProfile({
+        name: uniqueProfileName(t('templateWritingName')),
+        description: t('templateWritingDesc'),
+        orchestrator: fast.provider ? { provider: fast.provider, model: fast.model, effort: 'low' } : null,
+        roles: [
+          makeRole('Outliner', t('tplWriOutlineDesc'), t('tplWriOutlineInstr'), modelOf(fast, 'medium'), { readOnly: true }),
+          makeRole('Draft Writer', t('tplWriDraftDesc'), t('tplWriDraftInstr'), modelOf(strong, 'medium')),
+          makeRole('Fact Checker', t('tplWriFactDesc'), t('tplWriFactInstr'), modelOf(cross, 'medium'), { readOnly: true, outputSchema: reviewSchema }),
+          makeRole('Editor', t('tplWriEditDesc'), t('tplWriEditInstr'), modelOf(strong, 'low')),
+        ],
+      })
+    }
     return normalizeProfile({
       name: uniqueProfileName(t('templateDeveloperName')),
       description: t('templateDeveloperDesc'),
       orchestrator: fast.provider ? { provider: fast.provider, model: fast.model, effort: '' } : null,
       roles: [
-        makeRole('Planner', t('tplDevPlannerDesc'), t('tplDevPlannerInstr'), modelOf(strong)),
+        makeRole('Planner', t('tplDevPlannerDesc'), t('tplDevPlannerInstr'), modelOf(strong), { readOnly: true, outputSchema: planSchema }),
         makeRole('Implementer', t('tplDevImplDesc'), t('tplDevImplInstr'), modelOf(strong)),
         makeRole('Tester', t('tplDevTesterDesc'), t('tplDevTesterInstr'), modelOf(fast)),
-        makeRole('Reviewer', t('tplDevReviewerDesc'), t('tplDevReviewerInstr'), modelOf(strong)),
+        makeRole('Reviewer', t('tplDevReviewerDesc'), t('tplDevReviewerInstr'), modelOf(cross), { readOnly: true, outputSchema: reviewSchema }),
       ],
     })
+  }
+
+  function buildClassicDeveloperTemplate(routes) {
+    return buildTemplateProfile('developer', routes)
   }
 
   async function applyOp(op, payload, revision) {
@@ -1182,8 +1345,11 @@ export function apply(ctx) {
       }
       case 'profile.createTemplate': {
         if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
-        if (payload?.template !== 'developer') throw new Error(t('errUnknownOp', { op: `profile.createTemplate:${String(payload?.template || '')}` }))
-        const profile = validateProfile(buildClassicDeveloperTemplate(await catalog()))
+        const tpl = text(payload?.template, 40)
+        if (!['developer', 'review', 'research', 'writing'].includes(tpl)) {
+          throw new Error(t('errUnknownOp', { op: `profile.createTemplate:${tpl}` }))
+        }
+        const profile = validateProfile(buildTemplateProfile(tpl, await catalog()))
         return persist({ ...state, profiles: [...state.profiles, profile] })
       }
       case 'profile.duplicate': {
@@ -1303,6 +1469,7 @@ export function apply(ctx) {
       sessionId,
       workspaceId: workspace?.id || '',
       statePath: statePath(),
+      runHistory,
     }
   }
 
@@ -1326,6 +1493,9 @@ export function apply(ctx) {
     if (!llm || typeof llm.stream !== 'function') throw new Error(t('errLlmUnavailable'))
     const sample = (typeof body?.sample === 'string' ? body.sample.trim() : '').slice(0, LIMITS.sample)
       || t('errTestSampleDefault')
+    const schemaPrompt = role.outputSchema
+      ? t('testSchemaHint', { schema: JSON.stringify(role.outputSchema) })
+      : ''
     // The call needs a session to bill and trace against: any live root session.
     const live = (svc('agents')?.list?.() ?? []).find((entry) => sessionOf(entry)?.header?.origin !== 'subagent')
     if (!live) throw new Error(t('errNoLiveSession'))
@@ -1342,7 +1512,7 @@ export function apply(ctx) {
         sessionId: live.id,
         purpose: 'worker-profile-test',
         signal,
-        system: roleHeader(role),
+        system: roleHeader(role) + schemaPrompt,
         messages: [{ role: 'user', content: [{ type: 'text', text: sample }] }],
       })
       for await (const chunk of stream) {
@@ -1363,7 +1533,20 @@ export function apply(ctx) {
       }
       throw error
     }
-    return { text: out, finish, provider: role.model.provider, model: role.model.model, elapsedMs: Date.now() - startedAt }
+    let schemaCheck = { checked: false, ok: true }
+    if (role.outputSchema) {
+      const parsed = extractJsonObject(out)
+      if (!parsed) {
+        schemaCheck = { checked: true, ok: false, error: t('errSchemaNotObject') }
+      } else {
+        const required = Array.isArray(role.outputSchema.required) ? role.outputSchema.required : []
+        const missing = required.filter((key) => !Object.hasOwn(parsed, key))
+        schemaCheck = missing.length
+          ? { checked: true, ok: false, error: t('errSchemaMissingReq', { fields: missing.join(', ') }) }
+          : { checked: true, ok: true }
+      }
+    }
+    return { text: out, finish, provider: role.model.provider, model: role.model.model, elapsedMs: Date.now() - startedAt, schemaCheck }
   }
 
   function extractJsonObject(raw) {

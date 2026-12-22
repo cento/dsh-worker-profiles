@@ -173,7 +173,7 @@ check('workspace listed', initial.workspaces.length === 1 && initial.workspaces[
 check('route registered as prefix', calls.requests[0]?.path === '/dsh-worker-profiles' && calls.requests[0]?.kind === 'prefix')
 check('worker_profile tool registered', calls.tools.some((tool) => tool.name === 'worker_profile'))
 check('providers reported in state', initial.providers?.spawn === true && initial.providers?.fork === false, JSON.stringify(initial.providers))
-check('apiVersion reported in state', initial.apiVersion === 2, String(initial.apiVersion))
+check('apiVersion reported in state', initial.apiVersion === 3, String(initial.apiVersion))
 check('migrated roles carry the new defaults', initial.profiles[0].roles.every((role) => role.context === 'fresh' && role.preset === ''), JSON.stringify(initial.profiles[0].roles[0]))
 
 // 2. Create, duplicate, update (including the new role fields).
@@ -458,6 +458,44 @@ const withTemplate = await request('POST', '/action', { op: 'profile.createTempl
 const tplProfile = withTemplate.profiles.find((p) => !generated.profiles.some((before) => before.id === p.id))
 check('template developer appends without deleting existing ones', withTemplate.profiles.length === beforeTplCount + 1 && withTemplate.profiles.some((p) => p.id === genProfile.id), `${beforeTplCount} -> ${withTemplate.profiles.length}`)
 check('template developer has classic roles', Boolean(tplProfile) && tplProfile.roles.length === 4 && tplProfile.roles.some((r) => r.name === 'Implementer'), JSON.stringify(tplProfile?.roles?.map((r) => r.name)))
+
+// 18. Additional templates: review, research, writing.
+const withReview = await request('POST', '/action', { op: 'profile.createTemplate', payload: { template: 'review' }, revision: withTemplate.revision })
+const reviewTpl = withReview.profiles.find((p) => !withTemplate.profiles.some((before) => before.id === p.id))
+check('template review created with read-only roles', Boolean(reviewTpl) && reviewTpl.roles.length === 3 && reviewTpl.roles.every((r) => r.readOnly === true))
+
+const withResearch = await request('POST', '/action', { op: 'profile.createTemplate', payload: { template: 'research' }, revision: withReview.revision })
+const researchTpl = withResearch.profiles.find((p) => !withReview.profiles.some((before) => before.id === p.id))
+check('template research created', Boolean(researchTpl) && researchTpl.roles.length === 4)
+
+const withWriting = await request('POST', '/action', { op: 'profile.createTemplate', payload: { template: 'writing' }, revision: withResearch.revision })
+const writingTpl = withWriting.profiles.find((p) => !withResearch.profiles.some((before) => before.id === p.id))
+check('template writing created', Boolean(writingTpl) && writingTpl.roles.length === 4)
+
+// 19. role test validates outputSchema (pass and fail).
+ctx.llm.stream = async function* () {
+  yield { type: 'text-delta', text: '{"plan":"ok"}' }
+  yield { type: 'finish', reason: { kind: 'stop' } }
+}
+const schemaPass = await request('POST', '/test', {
+  role: { name: 'PlanCheck', model: { provider: 'alpha', model: 'alpha-big' }, outputSchema: { type: 'object', required: ['plan'], properties: { plan: { type: 'string' } } } },
+  sample: 'plan',
+})
+check('role test reports schemaCheck ok for valid JSON', schemaPass?.schemaCheck?.checked === true && schemaPass?.schemaCheck?.ok === true, JSON.stringify(schemaPass?.schemaCheck))
+
+ctx.llm.stream = async function* () {
+  yield { type: 'text-delta', text: '{"wrong":1}' }
+  yield { type: 'finish', reason: { kind: 'stop' } }
+}
+const schemaFail = await request('POST', '/test', {
+  role: { name: 'PlanCheck', model: { provider: 'alpha', model: 'alpha-big' }, outputSchema: { type: 'object', required: ['plan'], properties: { plan: { type: 'string' } } } },
+  sample: 'plan',
+})
+ctx.llm.stream = origStream
+check('role test reports schemaCheck failure when required field missing', schemaFail?.schemaCheck?.checked === true && schemaFail?.schemaCheck?.ok === false, JSON.stringify(schemaFail?.schemaCheck))
+
+// 20. runHistory is populated from role_run executions.
+check('runHistory records role_run executions', Array.isArray(withWriting.runHistory) && withWriting.runHistory.length >= 2, JSON.stringify(withWriting.runHistory))
 
 console.log('')
 if (failures.length) {

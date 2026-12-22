@@ -105,12 +105,27 @@ one step.
 
 In **Settings → Worker profiles**, the toolbar provides two creation flows — both always append alongside existing profiles without removing them:
 
-- **New profile** — opens a choice between **Start from scratch (empty)** and **Template: Classic Developer** (a ready-to-use `Planner`, `Implementer`, `Tester`, `Reviewer` team mapped to your available models).
+- **New profile** — opens a choice between **Start from scratch (empty)** and ready-to-use templates (**Classic Developer**, **Code Review**, **Research**, **Writing**), all localized and mapped to your available models.
 - **Generate from description** — describe your project goal in plain language, pick a generator model from the host catalog, and the plugin calls the model (`POST /dsh-worker-profiles/generate`) to create a tailored profile with a lightweight orchestrator, specialized roles, JSON output schemas where useful, and validated model routes.
+
+## Editor conveniences
+
+- **Searchable model picker** — menus with more than 8 options include an inline filter box (type `flash`, `pro`, `opus`, or a provider name).
+- **Quick effort selector & JSON Schema presets** — pick `default`/`low`/`medium`/`high` reasoning effort and insert **Plan**, **Review**, or **Explore** schemas with one click.
+- **Read-only role toggle** — automatically denies write/edit/delete/shell tools for planning and review roles without listing tool names manually.
+- **Recent `role_run` history** — collapsible panel in Settings showing the last 50 delegations (time, role, model, duration, status).
 
 ## Trying a role
 
-Each role card in Settings has a **Test** (*Prova*) button. It makes one direct model call with the **current draft** instructions and `reasoningEffort` — no tools and no worker, so nothing is written on the task board — and shows the answer, the model that answered and the elapsed time.
+Each role card in Settings has a **Test** (*Prova*) button. It makes one direct model call with the **current draft** instructions and `reasoningEffort` — no tools and no worker, so nothing is written on the task board — validates the answer against the role's `outputSchema` when configured, and shows the answer, the model that answered and the elapsed time.
+
+## Screenshots
+
+Add screenshots of your DSH Desktop instance to `docs/` and link them here:
+
+- `docs/settings.png` — Settings → Worker profiles editor
+- `docs/session-menu.png` — Header icon and session profile switcher
+- `docs/generate.png` — Generate from description panel
 
 ## Localization
 
