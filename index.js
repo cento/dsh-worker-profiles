@@ -28,6 +28,8 @@ export const inject = ['tools', 'systemPrompt', 'webServer']
  * behind by an earlier, failed activation of this plugin cannot block a later one.
  */
 const API_PREFIX = '/dsh-worker-profiles'
+/** Contract version served by the host HTTP API, checked by the client. */
+const API_VERSION = 2
 /** File name inside the DSH home. */
 const STATE_FILE = 'worker-profiles.json'
 /** Tools that delegate without naming a worker role. */
@@ -42,6 +44,165 @@ const ROLE_SECTION_ORDER = 12
 const SCHEMA_LIMIT = 8 * 1024
 /** Upper bounds that keep one profile readable by a model. */
 const LIMITS = { profiles: 40, roles: 16, name: 80, roleName: 60, description: 1200, instructions: 6000, task: 40000, sample: 8000 }
+
+const HOST_DICTS = {
+  en: {
+    unassigned: 'unassigned',
+    noDescription: 'no description',
+    jsonResultMark: '[JSON result]',
+    forkContextMark: '[context: session]',
+    roleRunHeader: 'Worker roles of the active profile "{name}": choose the role in the "role" field.',
+    roleRunModelFixed: 'Each role always runs on its own model: the model cannot be changed from this call.',
+    roleRunSelfContained: 'Pass a self-contained, complete task: the worker does not see this conversation.',
+    roleRunLine: '- {slug} — {name}: {desc} [model: {model}]{marks}',
+    roleRunParamRole: 'Slug of the worker role to run.',
+    roleRunParamTask: 'Self-contained task for the worker: goal, context, constraints, expected output format.',
+    roleRunParamDesc: 'Short label for the work item.',
+    roleRunNoSchemaResult: 'No structured result: the worker did not produce a value matching the schema.',
+    errCallerRequired: 'This tool requires a calling agent.',
+    errProfileChanged: 'The active profile changed: re-read worker_profile and try again.',
+    errTaskEmpty: 'The task field is empty.',
+    errTaskTooLong: 'The task field is too long.',
+    errNoModel: 'Role "{name}" has no assigned model: pick one in Settings → Worker profiles.',
+    errContextUnavailable: 'Delegation context "{backend}" is not available on this host: choose fresh context in Settings → Worker profiles.',
+    errPresetRequiresFresh: 'A preset requires fresh context: change it in the role settings.',
+    errLlmUnavailable: 'The model service is unavailable: the plugin is reloading, try again.',
+    roleHeaderTitle: 'You are the worker "{name}" of a global worker profile.\nRole tasks: {desc}.',
+    teamHeading: '## Active worker profile: {name}',
+    teamGlobalNote: 'The following roles are defined globally by the user and apply to this workspace: do not redefine them per project.',
+    teamOrchestratorSuggested: '\nSuggested orchestrator model in this workspace: {provider}/{model}.',
+    teamDelegateHint: 'Delegate with the `role_run` tool by choosing the role in the "role" field: each role always runs on its assigned model.',
+    teamGuardHint: 'Generic delegations ({tools}) are accepted only when they name the same model as a role; otherwise they are refused.',
+    orchRecommended: 'Recommended orchestrator model for this profile: {provider}/{model}.',
+    orchRunningOnOther: 'You are running on {provider}/{model}: the recommended model is only a suggestion.',
+    wpNoActive: 'No worker profile is active for this session.',
+    wpNoAssigned: 'No worker profile is assigned to this workspace or session.',
+    wpLine: '- {slug} — {name}: {desc} [{provider}/{model}]{structured}',
+    wpSummary: 'Profile: {profile} ({source})',
+    wpSourceSession: 'session override',
+    wpSourceWorkspace: 'workspace default{ws}',
+    guardSubagent: 'You are a worker: you cannot delegate to other agents. Complete the task you received or report what is missing to your parent.',
+    guardWorkflowHint: ' workflow remains disabled with an active profile: for fan-out, call role_run several times in the same step.',
+    guardNoRoutes: 'Worker profile "{profile}" is active: delegate with role_run choosing one of these roles ({slugs}) instead of "{tool}". A generic delegation is accepted only when naming the same model as a role.{fanOut}',
+    guardModelMismatch: 'Model {provider}/{model} is not assigned to any role of profile "{profile}". Use role_run with one of these roles ({slugs}) or change the profile in Settings → Worker profiles.{fanOut}',
+    defaultRoleName: 'Role {n}',
+    defaultProfileName: 'New profile',
+    copySuffix: '{name} copy',
+    errProfileNameRequired: 'Profile name is required.',
+    errProfileNeedsRole: 'A profile must have at least one role.',
+    errRolesLimit: 'A profile can have at most {max} roles.',
+    errRoleNameRequired: 'Every role must have a name.',
+    errDuplicateRoleName: 'Duplicate role name: {name}',
+    errProfilesLimit: 'You can keep at most {max} profiles.',
+    errRevision: 'The state changed in the meantime: reload the page and try again.',
+    errProfileNotFound: 'Profile not found.',
+    errProfileNameClash: 'A profile named "{name}" already exists.',
+    errTargetMissing: 'Target is missing.',
+    errUnknownOp: 'Unknown operation: {op}',
+    errRoleNotFound: 'Role not found.',
+    errNoLiveSession: 'No active session: open a session and try again.',
+    errTestSampleDefault: 'Describe in three lines what you would do for this task.',
+    errTestTimeout: 'Test timed out: the provider did not respond in time.',
+    errReloading: 'The plugin is reloading: try again in a moment.',
+    errLocalOnly: 'Local access only.',
+    errUnknownRoute: 'Unknown route: {route}',
+    errBodyTooLarge: 'Request body is too large.',
+    errInvalidJson: 'Request body is not valid JSON.',
+    errGenerateDescEmpty: 'Describe what you want to do in the project.',
+    errGenerateModelRequired: 'Select a model to generate the profile.',
+    errGenerateInvalidJson: 'The model did not return valid profile JSON.',
+    errGenerateTimeout: 'Profile generation timed out: the provider did not respond in time.',
+    templateDeveloperName: 'Developer',
+    templateDeveloperDesc: 'Classic software development workflow: planning, implementation, testing and review.',
+    wpToolDescription: 'Read the worker profile active for this session: its roles (slug, name, tasks, model, context) plus the orchestrator settings, and whether it comes from the workspace default or a session override. Does not change anything.',
+    tplDevPlannerDesc: 'Defines steps, touched files and acceptance criteria.',
+    tplDevPlannerInstr: 'Produce an executable plan with change order and verification commands.',
+    tplDevImplDesc: 'Writes the requested code following repository conventions.',
+    tplDevImplInstr: 'Edit only necessary files, preserve existing conventions, and report the essential diff.',
+    tplDevTesterDesc: 'Runs tests and verifies declared behaviors.',
+    tplDevTesterInstr: 'Run relevant tests and report commands, outcome, and error logs. Never claim success without output.',
+    tplDevReviewerDesc: 'Reviews the diff for bugs, edge cases and regressions.',
+    tplDevReviewerInstr: 'List concrete defects with severity and suggested fix without rewriting everything.',
+  },
+  it: {
+    unassigned: 'non assegnato',
+    noDescription: 'nessuna descrizione',
+    jsonResultMark: '[risultato JSON]',
+    forkContextMark: '[contesto: sessione]',
+    roleRunHeader: 'Ruoli worker del profilo attivo "{name}": scegli il ruolo nel campo "role".',
+    roleRunModelFixed: 'Ogni ruolo esegue sempre sul proprio modello: il modello non è modificabile da questa chiamata.',
+    roleRunSelfContained: 'Passa un compito autosufficiente e completo: il worker non vede questa conversazione.',
+    roleRunLine: '- {slug} — {name}: {desc} [modello: {model}]{marks}',
+    roleRunParamRole: 'Slug del ruolo worker da eseguire.',
+    roleRunParamTask: 'Compito autosufficiente per il worker: obiettivo, contesto, vincoli, formato atteso del risultato.',
+    roleRunParamDesc: 'Etichetta breve del work item.',
+    roleRunNoSchemaResult: 'Nessun risultato strutturato: il worker non ha prodotto un valore conforme allo schema.',
+    errCallerRequired: 'Questo tool richiede un agente chiamante.',
+    errProfileChanged: 'Il profilo attivo è cambiato: rileggi worker_profile e riprova.',
+    errTaskEmpty: 'Il campo task è vuoto.',
+    errTaskTooLong: 'Il campo task è troppo lungo.',
+    errNoModel: 'Il ruolo "{name}" non ha un modello assegnato: scegline uno nella pagina Impostazioni → Profili worker.',
+    errContextUnavailable: 'Il contesto di delega "{backend}" non è disponibile in questa installazione: scegli il contesto fresh nelle Impostazioni → Profili worker.',
+    errPresetRequiresFresh: 'Un preset richiede il contesto fresh: cambialo nelle Impostazioni del ruolo.',
+    errLlmUnavailable: 'Il servizio dei modelli non è disponibile: il plugin si sta ricaricando, riprova.',
+    roleHeaderTitle: 'Sei il worker "{name}" di un profilo worker globale.\nCompiti del ruolo: {desc}.',
+    teamHeading: '## Profilo worker attivo: {name}',
+    teamGlobalNote: 'I ruoli seguenti sono definiti globalmente dall\'utente e valgono per questo workspace: non ridefinirli per progetto.',
+    teamOrchestratorSuggested: '\nModello suggerito per l\'orchestratore in questo workspace: {provider}/{model}.',
+    teamDelegateHint: 'Delega con il tool `role_run` scegliendo il ruolo nel campo "role": ogni ruolo esegue sempre sul modello assegnato.',
+    teamGuardHint: 'Le deleghe generiche ({tools}) sono accettate solo quando nominano lo stesso modello di un ruolo; altrimenti vengono rifiutate.',
+    orchRecommended: 'Modello orchestratore consigliato per questo profilo: {provider}/{model}.',
+    orchRunningOnOther: 'Stai girando su {provider}/{model}: il modello consigliato è solo un suggerimento.',
+    wpNoActive: 'Nessun profilo worker attivo per questa sessione.',
+    wpNoAssigned: 'Nessun profilo worker è assegnato a questo workspace o a questa sessione.',
+    wpLine: '- {slug} — {name}: {desc} [{provider}/{model}]{structured}',
+    wpSummary: 'Profilo: {profile} ({source})',
+    wpSourceSession: 'override di sessione',
+    wpSourceWorkspace: 'default del workspace{ws}',
+    guardSubagent: 'Sei un worker: non puoi delegare ad altri agenti. Esegui il compito ricevuto o riporta al padre ciò che ti manca.',
+    guardWorkflowHint: ' workflow resta disabilitato con un profilo attivo: per il fan-out invoca più role_run nello stesso passo.',
+    guardNoRoutes: 'Il profilo worker "{profile}" è attivo: delega con role_run scegliendo uno di questi ruoli ({slugs}) invece di "{tool}". Una delega generica è accettata solo nominando lo stesso modello di un ruolo.{fanOut}',
+    guardModelMismatch: 'Il modello {provider}/{model} non è assegnato a nessun ruolo del profilo "{profile}". Usa role_run con uno di questi ruoli ({slugs}) oppure cambia il profilo dalla pagina Impostazioni → Profili worker.{fanOut}',
+    defaultRoleName: 'Ruolo {n}',
+    defaultProfileName: 'Nuovo profilo',
+    copySuffix: '{name} copia',
+    errProfileNameRequired: 'Il nome del profilo è obbligatorio.',
+    errProfileNeedsRole: 'Un profilo deve avere almeno un ruolo.',
+    errRolesLimit: 'Un profilo può avere al massimo {max} ruoli.',
+    errRoleNameRequired: 'Ogni ruolo deve avere un nome.',
+    errDuplicateRoleName: 'Nome di ruolo duplicato: {name}',
+    errProfilesLimit: 'Puoi salvare al massimo {max} profili.',
+    errRevision: 'Lo stato è cambiato nel frattempo: ricarica la pagina e riprova.',
+    errProfileNotFound: 'Profilo non trovato.',
+    errProfileNameClash: 'Esiste già un profilo chiamato "{name}".',
+    errTargetMissing: 'Destinazione mancante.',
+    errUnknownOp: 'Operazione sconosciuta: {op}',
+    errRoleNotFound: 'Ruolo non trovato.',
+    errNoLiveSession: 'Nessuna sessione attiva: apri una sessione e riprova.',
+    errTestSampleDefault: 'Descrivi in tre righe cosa faresti per questo compito.',
+    errTestTimeout: 'Prova scaduta: il provider non ha risposto in tempo.',
+    errReloading: 'Il plugin si sta ricaricando: riprova tra un istante.',
+    errLocalOnly: 'Solo accesso locale.',
+    errUnknownRoute: 'Route sconosciuta: {route}',
+    errBodyTooLarge: 'Corpo della richiesta troppo grande.',
+    errInvalidJson: 'Corpo della richiesta non è JSON valido.',
+    errGenerateDescEmpty: 'Descrivi cosa vuoi fare nel progetto.',
+    errGenerateModelRequired: 'Seleziona un modello per generare il profilo.',
+    errGenerateInvalidJson: 'Il modello non ha restituito un JSON di profilo valido.',
+    errGenerateTimeout: 'Generazione scaduta: il provider non ha risposto in tempo.',
+    templateDeveloperName: 'Developer',
+    templateDeveloperDesc: 'Flusso classico di sviluppo software: pianificazione, implementazione, test e revisione.',
+    wpToolDescription: 'Legge il profilo worker attivo per questa sessione: ruoli (slug, nome, compiti, modello, contesto), impostazioni dell\'orchestratore e origine (default del workspace o override di sessione). Non modifica nulla.',
+    tplDevPlannerDesc: 'Definisce gli step, i file da toccare e i criteri di accettazione.',
+    tplDevPlannerInstr: 'Produci un piano eseguibile con ordine delle modifiche e comandi di verifica.',
+    tplDevImplDesc: 'Scrive il codice richiesto rispettando le convenzioni del repository.',
+    tplDevImplInstr: 'Modifica solo i file necessari, mantieni le convenzioni esistenti e riporta il diff essenziale.',
+    tplDevTesterDesc: 'Esegue i test e verifica i comportamenti dichiarati.',
+    tplDevTesterInstr: 'Esegui i test pertinenti e riporta comandi, esito e log degli errori. Non dichiarare successo senza output.',
+    tplDevReviewerDesc: 'Revisiona il diff cercando bug, edge case e regressioni.',
+    tplDevReviewerInstr: 'Elenca i difetti concreti con gravità e correzione proposta senza riscrivere tutto.',
+  },
+}
 
 /**
  * Disposers of the effects a pinned worker receives, keyed by Agent id. The map
@@ -209,6 +370,23 @@ export function apply(ctx) {
     return undefined
   }
 
+  function hostLang() {
+    try {
+      const localeSvc = svc('locale')
+      const snapshot = localeSvc?.getLocale?.() ?? (typeof localeSvc?.get === 'function' ? localeSvc.get() : undefined)
+      const id = String(snapshot?.id || snapshot?.locale || snapshot || '').toLowerCase()
+      if (id) return id.startsWith('it') ? 'it' : 'en'
+    } catch { /* fall through */ }
+    const env = String(process.env.LC_ALL || process.env.LANG || '').toLowerCase()
+    return env.startsWith('it') ? 'it' : 'en'
+  }
+
+  function t(key, vars) {
+    const dict = HOST_DICTS[hostLang()] || HOST_DICTS.en
+    const raw = dict[key] || HOST_DICTS.en[key] || key
+    return vars ? raw.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? '')) : raw
+  }
+
   function load() {
     try {
       return normalizeState(JSON.parse(readFileSync(statePath(), 'utf8')))
@@ -217,9 +395,9 @@ export function apply(ctx) {
     }
   }
 
-  function persist(next) {
+  async function persist(next) {
     const merged = normalizeState({ ...next, revision: (next.revision ?? state.revision) + 1 })
-    writeChain = writeChain.then(async () => {
+    const write = writeChain.then(async () => {
       mkdirSync(dirname(statePath()), { recursive: true })
       // Keep the previous file one step back, so a bad write or a destructive
       // edit in the Settings page can be recovered by hand.
@@ -231,9 +409,11 @@ export function apply(ctx) {
       const tmp = `${statePath()}.tmp`
       writeFileSync(tmp, JSON.stringify(merged, null, 2), 'utf8')
       renameSync(tmp, statePath())
-    }).catch((error) => {
+    })
+    writeChain = write.catch((error) => {
       ctx.logger?.warn?.(`worker-profiles: state write failed: ${String(error)}`)
     })
+    await write
     state = merged
     syncAll()
     return merged
@@ -436,7 +616,7 @@ export function apply(ctx) {
 
   /** How a role's model is shown to the model and in the Settings page. */
   function modelLabel(model) {
-    return model && model.provider && model.model ? `${model.provider}/${model.model}` : 'non assegnato'
+    return model && model.provider && model.model ? `${model.provider}/${model.model}` : t('unassigned')
   }
 
   // ── model routes ──────────────────────────────────────────────────────────
@@ -488,17 +668,23 @@ export function apply(ctx) {
     const slugs = roleSlugs(profile)
     const lines = profile.roles.map((role) => {
       const marks = [
-        role.outputSchema ? '[risultato JSON]' : '',
-        role.context === 'fork' ? '[contesto: sessione]' : '',
+        role.outputSchema ? t('jsonResultMark') : '',
+        role.context === 'fork' ? t('forkContextMark') : '',
       ].filter(Boolean).join(' ')
-      return `- ${slugs.get(role.id)} — ${role.name}: ${role.description || 'nessuna descrizione'} [modello: ${modelLabel(role.model)}]${marks ? ` ${marks}` : ''}`
+      return t('roleRunLine', {
+        slug: slugs.get(role.id),
+        name: role.name,
+        desc: role.description || t('noDescription'),
+        model: modelLabel(role.model),
+        marks: marks ? ` ${marks}` : '',
+      })
     })
     return {
       name: 'role_run',
       description: [
-        `Ruoli worker del profilo attivo "${profile.name}": scegli il ruolo nel campo "role".`,
-        'Ogni ruolo esegue sempre sul proprio modello: il modello non è modificabile da questa chiamata.',
-        'Passa un compito autosufficiente e completo: il worker non vede questa conversazione.',
+        t('roleRunHeader', { name: profile.name }),
+        t('roleRunModelFixed'),
+        t('roleRunSelfContained'),
         ...lines,
       ].join('\n'),
       parameters: {
@@ -506,9 +692,9 @@ export function apply(ctx) {
         additionalProperties: false,
         required: ['role', 'task'],
         properties: {
-          role: { type: 'string', enum: [...slugs.values()], description: 'Slug del ruolo worker da eseguire.' },
-          task: { type: 'string', description: 'Compito autosufficiente per il worker: obiettivo, contesto, vincoli, formato atteso del risultato.' },
-          description: { type: 'string', description: 'Etichetta breve del work item.' },
+          role: { type: 'string', enum: [...slugs.values()], description: t('roleRunParamRole') },
+          task: { type: 'string', description: t('roleRunParamTask') },
+          description: { type: 'string', description: t('roleRunParamDesc') },
         },
       },
       isConcurrencySafe: () => true,
@@ -521,7 +707,7 @@ export function apply(ctx) {
           // model in the rendered content: the canonical value alone is not shown.
           if (Object.hasOwn(row, 'result')) {
             const body = row.result === null || row.result === undefined
-              ? 'Nessun risultato strutturato: il worker non ha prodotto un valore conforme allo schema.'
+              ? t('roleRunNoSchemaResult')
               : JSON.stringify(row.result, null, 2)
             return [{ type: 'text', text: `${head}\n${body}` }]
           }
@@ -530,29 +716,29 @@ export function apply(ctx) {
       },
       async execute(args, exec) {
         const caller = exec.agent
-        if (!caller) throw new Error('Questo tool richiede un agente chiamante.')
+        if (!caller) throw new Error(t('errCallerRequired'))
         // The profile can be edited (or reassigned) while a delegation is being
         // prepared: resolve the slug against the copy that is active now.
         const current = activeProfile(caller)
         const live = roleSlugs(current || profile)
         const role = current ? current.roles.find((entry) => live.get(entry.id) === args?.role) : undefined
         if (!current || current.id !== profile.id || current.revision !== profile.revision || !role) {
-          throw new Error('Il profilo attivo è cambiato: rileggi worker_profile e riprova.')
+          throw new Error(t('errProfileChanged'))
         }
         const task = typeof args?.task === 'string' ? args.task.trim() : ''
-        if (!task) throw new Error('Il campo task è vuoto.')
-        if (task.length > LIMITS.task) throw new Error('Il campo task è troppo lungo.')
+        if (!task) throw new Error(t('errTaskEmpty'))
+        if (task.length > LIMITS.task) throw new Error(t('errTaskTooLong'))
         const model = role.model || {}
-        if (!model.provider || !model.model) throw new Error(`Il ruolo "${role.name}" non ha un modello assegnato: scegline uno nella pagina Impostazioni → Profili worker.`)
+        if (!model.provider || !model.model) throw new Error(t('errNoModel', { name: role.name }))
         // A fork role is a child of this session; a fresh role starts empty.
         const backend = role.context === 'fork' ? 'fork' : 'spawn'
         const subagents = svc('subagents')
         if (!subagents?.getProvider?.(backend)) {
-          throw new Error(`Il contesto di delega "${backend}" non è disponibile in questa installazione: scegli il contesto fresh nelle Impostazioni → Profili worker.`)
+          throw new Error(t('errContextUnavailable', { backend }))
         }
-        if (role.preset && backend === 'fork') throw new Error('Un preset richiede il contesto fresh: cambialo nelle Impostazioni del ruolo.')
+        if (role.preset && backend === 'fork') throw new Error(t('errPresetRequiresFresh'))
         const llm = svc('llm')
-        if (!llm || typeof llm.resolveCallConfig !== 'function') throw new Error('Il servizio dei modelli non è disponibile: il plugin si sta ricaricando, riprova.')
+        if (!llm || typeof llm.resolveCallConfig !== 'function') throw new Error(t('errLlmUnavailable'))
         const effort = model.effort ? { reasoningEffort: model.effort } : {}
         const agentOptions = await llm.resolveCallConfig({ provider: model.provider, model: model.model, ...effort }, exec.signal)
         // A role with a schema answers to this call only, so its structured
@@ -625,7 +811,7 @@ export function apply(ctx) {
   /** The role header a pinned worker starts from; also used by the test call. */
   function roleHeader(role) {
     const instructions = text(role.instructions, LIMITS.instructions)
-    const header = `Sei il worker "${role.name}" di un profilo worker globale.\nCompiti del ruolo: ${role.description || role.name}.`
+    const header = t('roleHeaderTitle', { name: role.name, desc: role.description || role.name })
     return instructions ? `${header}\n\n${instructions}` : header
   }
 
@@ -653,20 +839,20 @@ export function apply(ctx) {
   function teamText(profile) {
     const slugs = roleSlugs(profile)
     const lines = profile.roles.map((role) => {
-      return `- ${slugs.get(role.id)} — ${role.name}: ${role.description || 'nessuna descrizione'} [modello: ${modelLabel(role.model)}]`
+      return `- ${slugs.get(role.id)} — ${role.name}: ${role.description || t('noDescription')} [${modelLabel(role.model)}]`
     })
     const orchestrator = profile.orchestrator && profile.orchestrator.provider && profile.orchestrator.model
-      ? `\nModello suggerito per l'orchestratore in questo workspace: ${profile.orchestrator.provider}/${profile.orchestrator.model}.`
+      ? t('teamOrchestratorSuggested', { provider: profile.orchestrator.provider, model: profile.orchestrator.model })
       : ''
     return [
-      `## Profilo worker attivo: ${profile.name}`,
+      t('teamHeading', { name: profile.name }),
       profile.description ? profile.description : '',
-      'I ruoli seguenti sono definiti globalmente dall\'utente e valgono per questo workspace: non ridefinirli per progetto.',
+      t('teamGlobalNote'),
       ...lines,
       orchestrator,
       '',
-      'Delega con il tool `role_run` scegliendo il ruolo nel campo "role": ogni ruolo esegue sempre sul modello assegnato.',
-      `Le deleghe generiche (${[...GENERIC_DELEGATION].join(', ')}) sono accettate solo quando nominano lo stesso modello di un ruolo; altrimenti vengono rifiutate.`,
+      t('teamDelegateHint'),
+      t('teamGuardHint', { tools: [...GENERIC_DELEGATION].join(', ') }),
     ].filter(Boolean).join('\n')
   }
 
@@ -710,7 +896,7 @@ export function apply(ctx) {
         if (!orchestrator || !instructions) return ''
         const lines = [instructions]
         if (orchestrator.provider && orchestrator.model) {
-          lines.push(`Modello orchestratore consigliato per questo profilo: ${orchestrator.provider}/${orchestrator.model}.`)
+          lines.push(t('orchRecommended', { provider: orchestrator.provider, model: orchestrator.model }))
         }
         const options = agent?.options
         const liveProvider = typeof options?.provider === 'string' ? options.provider : ''
@@ -718,7 +904,7 @@ export function apply(ctx) {
           ? options.model
           : typeof options?.model?.model === 'string' ? options.model.model : ''
         if (liveProvider && liveModel && (liveProvider !== orchestrator.provider || liveModel !== orchestrator.model)) {
-          lines.push(`Stai girando su ${liveProvider}/${liveModel}: il modello consigliato è solo un suggerimento.`)
+          lines.push(t('orchRunningOnOther', { provider: liveProvider, model: liveModel }))
         }
         return lines.join('\n')
       } catch (error) {
@@ -732,25 +918,34 @@ export function apply(ctx) {
 
   ctx.tools.register({
     name: 'worker_profile',
-    description: 'Read the worker profile active for this session: its roles (slug, name, tasks, model, context) plus the orchestrator settings, and whether it comes from the workspace default or a session override. Does not change anything.',
+    description: t('wpToolDescription'),
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: {
       schema: { type: 'object', additionalProperties: true },
       render(_args, value) {
         const row = value && typeof value === 'object' ? value : {}
-        if (!row.profile) return [{ type: 'text', text: row.reason || 'Nessun profilo worker attivo per questa sessione.' }]
-        const lines = (row.roles || []).map((role) => `- ${role.slug} — ${role.name}: ${role.description || '-'} [${role.provider}/${role.model}]${role.structured ? ' [JSON]' : ''}`)
-        return [{ type: 'text', text: [`Profilo: ${row.profile} (${row.source})`, ...lines].join('\n') }]
+        if (!row.profile) return [{ type: 'text', text: row.reason || t('wpNoActive') }]
+        const lines = (row.roles || []).map((role) => t('wpLine', {
+          slug: role.slug,
+          name: role.name,
+          desc: role.description || '-',
+          provider: role.provider,
+          model: role.model,
+          structured: role.structured ? ' [JSON]' : '',
+        }))
+        return [{ type: 'text', text: [t('wpSummary', { profile: row.profile, source: row.source }), ...lines].join('\n') }]
       },
     },
     execute(_args, exec) {
       const agent = exec.agent
       const profile = agent ? activeProfile(agent) : null
       const providers = providerAvailability()
-      if (!profile) return { profile: null, reason: 'Nessun profilo worker è assegnato a questo workspace o a questa sessione.', roles: [], providers }
+      if (!profile) return { profile: null, reason: t('wpNoAssigned'), roles: [], providers }
       const slugs = roleSlugs(profile)
       const workspace = agent ? workspaceFor(agent) : undefined
-      const source = state.assignments.sessions[agent.id] ? 'override di sessione' : `default del workspace${workspace ? ` ${workspace.title || workspace.path}` : ''}`
+      const source = state.assignments.sessions[agent.id]
+        ? t('wpSourceSession')
+        : t('wpSourceWorkspace', { ws: workspace ? ` ${workspace.title || workspace.path}` : '' })
       return {
         profile: profile.name,
         profileId: profile.id,
@@ -797,21 +992,25 @@ export function apply(ctx) {
     // A worker is already a delegation result: it must finish its task instead
     // of fanning out further, and it was never given `role_run` to do so.
     if (sessionOf(exec.agent)?.header?.origin === 'subagent') {
-      return 'Sei un worker: non puoi delegare ad altri agenti. Esegui il compito ricevuto o riporta al padre ciò che ti manca.'
+      return t('guardSubagent')
     }
     const slugs = [...roleSlugs(profile).values()]
     const allowed = new Set(roleRoutes(profile).map((entry) => entry.key))
     const routes = requestedRoutes(exec.arguments)
-    const fanOut = exec.name === 'workflow'
-      ? ' workflow resta disabilitato con un profilo attivo: per il fan-out invoca più role_run nello stesso passo.'
-      : ''
+    const fanOut = exec.name === 'workflow' ? t('guardWorkflowHint') : ''
     if (!routes.length) {
-      return `Il profilo worker "${profile.name}" è attivo: delega con role_run scegliendo uno di questi ruoli (${slugs.join(', ')}) invece di "${exec.name}". Una delega generica è accettata solo nominando lo stesso modello di un ruolo.${fanOut}`
+      return t('guardNoRoutes', { profile: profile.name, slugs: slugs.join(', '), tool: exec.name, fanOut })
     }
     const rejected = routes.filter((route) => !allowed.has(routeKey(route)))
     if (rejected.length) {
       const first = rejected[0]
-      return `Il modello ${first.provider}/${first.model} non è assegnato a nessun ruolo del profilo "${profile.name}". Usa role_run con uno di questi ruoli (${slugs.join(', ')}) oppure cambia il profilo dalla pagina Impostazioni → Profili worker.${fanOut}`
+      return t('guardModelMismatch', {
+        provider: first.provider,
+        model: first.model,
+        profile: profile.name,
+        slugs: slugs.join(', '),
+        fanOut,
+      })
     }
     return undefined
   }
@@ -842,6 +1041,13 @@ export function apply(ctx) {
     const agent = payload?.agent
     if (!agent) return
     disposeAgent(agent.id)
+    if (Object.hasOwn(state.assignments.sessions, agent.id)) {
+      const sessions = { ...state.assignments.sessions }
+      delete sessions[agent.id]
+      void persist({ ...state, assignments: { ...state.assignments, sessions } }).catch((error) => {
+        logFailure('dispose:session', error)
+      })
+    }
     // A finished worker keeps no entry: its own context teardown already ran the
     // disposers, and the map must not grow with dead ids.
     const disposers = pinnedComposers.get(agent.id)
@@ -880,7 +1086,7 @@ export function apply(ctx) {
   // ── profiles ──────────────────────────────────────────────────────────────
 
   function emptyRole(order) {
-    return normalizeRole({ name: `Ruolo ${order + 1}`, description: '', instructions: '', model: {}, tools: {} }, order)
+    return normalizeRole({ name: t('defaultRoleName', { n: order + 1 }), description: '', instructions: '', model: {}, tools: {} }, order)
   }
 
   function findProfile(id) {
@@ -888,14 +1094,20 @@ export function apply(ctx) {
   }
 
   function validateProfile(input) {
+    if (Array.isArray(input?.roles) && input.roles.length > LIMITS.roles) {
+      throw new Error(t('errRolesLimit', { max: LIMITS.roles }))
+    }
     const profile = normalizeProfile(input)
-    if (!profile.name) throw new Error('Il nome del profilo è obbligatorio.')
-    if (!profile.roles.length) throw new Error('Un profilo deve avere almeno un ruolo.')
+    if (!profile.name) throw new Error(t('errProfileNameRequired'))
+    if (!profile.roles.length) throw new Error(t('errProfileNeedsRole'))
     const seen = new Set()
     for (const role of profile.roles) {
-      if (!role.name) throw new Error('Ogni ruolo deve avere un nome.')
+      if (!role.name) throw new Error(t('errRoleNameRequired'))
+      if (role.preset && role.context === 'fork') {
+        throw new Error(t('errPresetRequiresFresh'))
+      }
       const key = role.name.toLowerCase()
-      if (seen.has(key)) throw new Error(`Nome di ruolo duplicato: ${role.name}`)
+      if (seen.has(key)) throw new Error(t('errDuplicateRoleName', { name: role.name }))
       seen.add(key)
     }
     return profile
@@ -913,64 +1125,76 @@ export function apply(ctx) {
     if (state.profiles.length) return
     if (seeding) return seeding
     seeding = (async () => {
-      const routes = await catalog()
-      const pick = (index) => routes[index % Math.max(routes.length, 1)] || { provider: '', model: '' }
-      const first = pick(0)
-      const second = pick(1)
-      const role = (roleName, description, instructions, model) => normalizeRole({ name: roleName, description, instructions, model, tools: { allow: [], deny: [] } }, 0)
-      const researcher = normalizeProfile({
-        name: 'Ricercatore',
-        description: 'Ricerca bibliografica e sintesi: pianificazione, raccolta di fonti, script di supporto, revisione.',
-        orchestrator: first.provider ? { provider: first.provider, model: first.model, effort: '' } : null,
-        roles: [
-          role('Planner', 'Scompone la domanda di ricerca in step verificabili con criteri di done.', 'Prima di proporre passi, elenca assunzioni e rischi. Restituisci un piano numerato, conciso, con dipendenze e criteri di accettazione.', first),
-          role('Researcher', 'Cerca paper e conoscenza utile, cita fonti verificabili.', 'Distingui sempre evidenza diretta, inferenza e ipotesi. Cita titolo, anno, venue o URL per ogni affermazione importante.', second),
-          role('Coder', 'Scrive ed esegue script per dati, parsing, grafici e simulazioni.', 'Consegna script eseguibili, con comandi di esecuzione e output atteso. Segnala dipendenze e limiti dei dati.', second),
-          role('Reviewer', 'Verifica coerenza logica, copertura e qualità delle fonti.', 'Elenca difetti concreti con gravità e correzione proposta. Non riscrivere il lavoro: giudicalo.', first),
-        ],
-      })
-      const developer = normalizeProfile({
-        name: 'Sviluppatore',
-        description: 'Implementazione di funzionalità con piano, codice, test e revisione.',
-        orchestrator: second.provider ? { provider: second.provider, model: second.model, effort: '' } : null,
-        roles: [
-          role('Planner', 'Definisce step, file toccati e criteri di accettazione.', 'Produci un piano eseguibile con ordine delle modifiche e comandi di verifica.', first),
-          role('Implementer', 'Scrive il codice richiesto rispettando lo stile del repository.', 'Modifica solo i file necessari, mantieni le convenzioni esistenti e riporta il diff essenziale.', second),
-          role('Tester', 'Esegue test e verifica i comportamenti dichiarati.', 'Esegui i test pertinenti, riporta comandi, esito e log degli errori. Non dichiarare successo senza output.', first),
-        ],
-      })
+      const profiles = [buildClassicDeveloperTemplate(await catalog())]
       const next = normalizeState({
         ...state,
-        profiles: [researcher, developer],
+        profiles,
         assignments: state.assignments,
       })
-      persist(next)
-      ctx.logger?.info?.('worker-profiles: seeded sample profiles')
+      await persist(next)
+      ctx.logger?.info?.('worker-profiles: seeded default developer profile')
     })().finally(() => {
       seeding = null
     })
     return seeding
   }
 
-  function applyOp(op, payload, revision) {
+  function buildClassicDeveloperTemplate(routes) {
+    const pick = (index) => routes[index % Math.max(routes.length, 1)] || { provider: '', model: '' }
+    const findModel = (pattern) => routes.find((entry) => pattern.test(`${entry.provider}/${entry.model} ${entry.name || ''}`))
+    const fast = findModel(/flash|mini|haiku|fast|lite/i) || pick(0)
+    const strong = findModel(/pro|opus|sonnet|reasoner|r1|max|ultra/i) || pick(1)
+    const modelOf = (route, effort = '') => (route?.provider && route?.model
+      ? { provider: route.provider, model: route.model, effort }
+      : { provider: '', model: '', effort: '' })
+    const makeRole = (roleName, description, instructions, model) => normalizeRole({
+      name: roleName,
+      description,
+      instructions,
+      model,
+      context: 'fresh',
+      tools: { allow: [], deny: [] },
+    }, 0)
+    return normalizeProfile({
+      name: uniqueProfileName(t('templateDeveloperName')),
+      description: t('templateDeveloperDesc'),
+      orchestrator: fast.provider ? { provider: fast.provider, model: fast.model, effort: '' } : null,
+      roles: [
+        makeRole('Planner', t('tplDevPlannerDesc'), t('tplDevPlannerInstr'), modelOf(strong)),
+        makeRole('Implementer', t('tplDevImplDesc'), t('tplDevImplInstr'), modelOf(strong)),
+        makeRole('Tester', t('tplDevTesterDesc'), t('tplDevTesterInstr'), modelOf(fast)),
+        makeRole('Reviewer', t('tplDevReviewerDesc'), t('tplDevReviewerInstr'), modelOf(strong)),
+      ],
+    })
+  }
+
+  async function applyOp(op, payload, revision) {
     if (typeof revision === 'number' && Number.isFinite(revision) && revision !== state.revision) {
-      const error = new Error('Lo stato è cambiato nel frattempo: ricarica la pagina e riprova.')
+      const error = new Error(t('errRevision'))
       error.code = 'REVISION'
       throw error
     }
     switch (op) {
       case 'profile.create': {
-        const profile = validateProfile({ name: uniqueProfileName(text(payload?.name, LIMITS.name) || 'Nuovo profilo'), roles: [emptyRole(0)] })
+        if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
+        const profile = validateProfile({ name: uniqueProfileName(text(payload?.name, LIMITS.name) || t('defaultProfileName')), roles: [emptyRole(0)] })
+        return persist({ ...state, profiles: [...state.profiles, profile] })
+      }
+      case 'profile.createTemplate': {
+        if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
+        if (payload?.template !== 'developer') throw new Error(t('errUnknownOp', { op: `profile.createTemplate:${String(payload?.template || '')}` }))
+        const profile = validateProfile(buildClassicDeveloperTemplate(await catalog()))
         return persist({ ...state, profiles: [...state.profiles, profile] })
       }
       case 'profile.duplicate': {
+        if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
         const source = findProfile(payload?.id)
-        if (!source) throw new Error('Profilo non trovato.')
+        if (!source) throw new Error(t('errProfileNotFound'))
         const copy = normalizeProfile({
           ...source,
           id: `profile-${randomUUID()}`,
           revision: 1,
-          name: uniqueProfileName(`${source.name} copia`),
+          name: uniqueProfileName(t('copySuffix', { name: source.name })),
           roles: source.roles.map((role) => ({ ...role, id: `role-${randomUUID()}` })),
         })
         const index = state.profiles.findIndex((profile) => profile.id === source.id)
@@ -981,15 +1205,15 @@ export function apply(ctx) {
       case 'profile.update': {
         const incoming = validateProfile(payload?.profile)
         const existing = findProfile(incoming.id)
-        if (!existing) throw new Error('Profilo non trovato.')
+        if (!existing) throw new Error(t('errProfileNotFound'))
         const clash = state.profiles.some((profile) => profile.id !== incoming.id && profile.name.toLowerCase() === incoming.name.toLowerCase())
-        if (clash) throw new Error(`Esiste già un profilo chiamato "${incoming.name}".`)
+        if (clash) throw new Error(t('errProfileNameClash', { name: incoming.name }))
         const updated = { ...incoming, revision: existing.revision + 1 }
         return persist({ ...state, profiles: state.profiles.map((profile) => (profile.id === updated.id ? updated : profile)) })
       }
       case 'profile.delete': {
         const id = text(payload?.id, 120)
-        if (!findProfile(id)) throw new Error('Profilo non trovato.')
+        if (!findProfile(id)) throw new Error(t('errProfileNotFound'))
         const clean = (map) => Object.fromEntries(Object.entries(map).filter(([, value]) => value !== id))
         return persist({
           ...state,
@@ -1000,16 +1224,16 @@ export function apply(ctx) {
       case 'assign': {
         const scope = payload?.scope === 'session' ? 'sessions' : 'workspaces'
         const targetId = text(payload?.targetId, 200)
-        if (!targetId) throw new Error('Destinazione mancante.')
+        if (!targetId) throw new Error(t('errTargetMissing'))
         const profileId = text(payload?.profileId, 120)
-        if (profileId && !findProfile(profileId)) throw new Error('Profilo non trovato.')
+        if (profileId && !findProfile(profileId)) throw new Error(t('errProfileNotFound'))
         const map = { ...state.assignments[scope] }
         if (profileId) map[targetId] = profileId
         else delete map[targetId]
         return persist({ ...state, assignments: { ...state.assignments, [scope]: map } })
       }
       default:
-        throw new Error(`Operazione sconosciuta: ${op}`)
+        throw new Error(t('errUnknownOp', { op }))
     }
   }
 
@@ -1035,14 +1259,14 @@ export function apply(ctx) {
     let size = 0
     for await (const chunk of req) {
       size += chunk.length
-      if (size > limit) throw new Error('Corpo della richiesta troppo grande.')
+      if (size > limit) throw new Error(t('errBodyTooLarge'))
       chunks.push(chunk)
     }
     if (!chunks.length) return {}
     try {
       return JSON.parse(Buffer.concat(chunks).toString('utf8'))
     } catch {
-      throw new Error('Corpo della richiesta non è JSON valido.')
+      throw new Error(t('errInvalidJson'))
     }
   }
 
@@ -1065,6 +1289,7 @@ export function apply(ctx) {
       }
     }).filter((entry) => entry.origin !== 'subagent')
     return {
+      apiVersion: API_VERSION,
       revision: state.revision,
       profiles: state.profiles,
       assignments: state.assignments,
@@ -1087,26 +1312,33 @@ export function apply(ctx) {
    * Settings page so the user can check the role header before delegating.
    */
   async function runRoleTest(body) {
-    const profile = findProfile(text(body?.profileId, 120))
-    if (!profile) throw new Error('Profilo non trovato.')
-    const role = profile.roles.find((entry) => entry.id === text(body?.roleId, 120))
-    if (!role) throw new Error('Ruolo non trovato.')
-    if (!role.model?.provider || !role.model?.model) throw new Error(`Il ruolo "${role.name}" non ha un modello assegnato: scegline uno nella pagina Impostazioni → Profili worker.`)
+    let role
+    if (body?.role && typeof body.role === 'object') {
+      role = normalizeRole(body.role, 0)
+    } else {
+      const profile = findProfile(text(body?.profileId, 120))
+      if (!profile) throw new Error(t('errProfileNotFound'))
+      role = profile.roles.find((entry) => entry.id === text(body?.roleId, 120))
+      if (!role) throw new Error(t('errRoleNotFound'))
+    }
+    if (!role.model?.provider || !role.model?.model) throw new Error(t('errNoModel', { name: role.name || '?' }))
     const llm = svc('llm')
-    if (!llm || typeof llm.stream !== 'function') throw new Error('Il servizio dei modelli non è disponibile: riprova tra un istante.')
+    if (!llm || typeof llm.stream !== 'function') throw new Error(t('errLlmUnavailable'))
     const sample = (typeof body?.sample === 'string' ? body.sample.trim() : '').slice(0, LIMITS.sample)
-      || 'Descrivi in tre righe cosa faresti per questo compito.'
+      || t('errTestSampleDefault')
     // The call needs a session to bill and trace against: any live root session.
     const live = (svc('agents')?.list?.() ?? []).find((entry) => sessionOf(entry)?.header?.origin !== 'subagent')
-    if (!live) throw new Error('Nessuna sessione attiva: apri una sessione e riprova.')
+    if (!live) throw new Error(t('errNoLiveSession'))
     const signal = AbortSignal.timeout(45000)
     const startedAt = Date.now()
     let out = ''
     let finish = ''
     try {
+      const effort = role.model.effort ? { reasoningEffort: role.model.effort } : {}
       const stream = await llm.stream({
         provider: role.model.provider,
         model: role.model.model,
+        ...effort,
         sessionId: live.id,
         purpose: 'worker-profile-test',
         signal,
@@ -1127,21 +1359,180 @@ export function apply(ctx) {
       }
     } catch (error) {
       if (signal.aborted || error?.name === 'AbortError' || error?.name === 'TimeoutError') {
-        throw new Error('Prova scaduta: il provider non ha risposto in tempo.')
+        throw new Error(t('errTestTimeout'))
       }
       throw error
     }
     return { text: out, finish, provider: role.model.provider, model: role.model.model, elapsedMs: Date.now() - startedAt }
   }
 
+  function extractJsonObject(raw) {
+    const trimmed = String(raw || '').trim()
+    const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
+    const candidate = fenced ? fenced[1].trim() : trimmed
+    const start = candidate.indexOf('{')
+    const end = candidate.lastIndexOf('}')
+    if (start < 0 || end <= start) return null
+    try {
+      const parsed = JSON.parse(candidate.slice(start, end + 1))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Generate and persist a tailored worker profile from a user project
+   * description using a selected model and the live model catalog.
+   */
+  async function generateProfile(body) {
+    if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
+    const description = text(body?.description, LIMITS.sample)
+    if (!description) throw new Error(t('errGenerateDescEmpty'))
+    const provider = text(body?.provider, 120)
+    const model = text(body?.model, 160)
+    if (!provider || !model) throw new Error(t('errGenerateModelRequired'))
+    const llm = svc('llm')
+    if (!llm || typeof llm.stream !== 'function') throw new Error(t('errLlmUnavailable'))
+    const live = (svc('agents')?.list?.() ?? []).find((entry) => sessionOf(entry)?.header?.origin !== 'subagent')
+    if (!live) throw new Error(t('errNoLiveSession'))
+
+    const routes = await catalog()
+    const validRoutes = new Set(routes.map((entry) => routeKey(entry)))
+    const fallbackRoute = validRoutes.has(routeKey({ provider, model })) ? { provider, model } : (routes[0] || { provider, model })
+    const sanitizeModel = (input) => {
+      const p = text(input?.provider, 120)
+      const m = text(input?.model, 160)
+      const e = text(input?.effort, 40)
+      if (p && m && (!validRoutes.size || validRoutes.has(routeKey({ provider: p, model: m })))) {
+        return { provider: p, model: m, effort: e }
+      }
+      return { provider: fallbackRoute.provider, model: fallbackRoute.model, effort: e }
+    }
+
+    const catalogLines = routes.length
+      ? routes.map((entry) => `- ${entry.provider}/${entry.model}${entry.name && entry.name !== entry.model ? ` (${entry.name})` : ''}`)
+      : [`- ${provider}/${model}`]
+    const systemPrompt = [
+      'You design specialized worker-team profiles for DeepSeek Harness (DSH).',
+      'Return ONLY a single valid JSON object (no prose outside JSON).',
+      'Design principles:',
+      '- Lightweight orchestrator: chooses a fast/cheap model when available and includes instructions to delegate immediately via `role_run` (in parallel when independent) instead of doing heavy reasoning or coding itself.',
+      '- Specialized roles (3 to 7 roles, max 16): clear single-responsibility roles tailored to the user project.',
+      '- Assign fast models to exploration/scripts/orchestration and strong/pro models to deep reasoning, architecture, coding and review (preferring a different provider for review if available).',
+      '- Use "context": "fresh" for all roles.',
+      '- Add a compact JSON Schema "outputSchema" (root "type": "object", serialized < 8192 chars) on planning, triage, or review roles; use null for free-text/coding roles.',
+      '- Write names, descriptions, and instructions in the same language as the user description (fallback: ' + hostLang() + ').',
+      '',
+      'Available models in this host (use ONLY exact provider and model values from this list):',
+      ...catalogLines,
+      '',
+      'Required JSON shape:',
+      JSON.stringify({
+        name: 'Short profile name',
+        description: 'What this team does',
+        orchestrator: { provider, model, effort: 'low', instructions: 'Orchestrator delegation guidance' },
+        roles: [
+          {
+            name: 'Role Name',
+            description: 'What this role owns',
+            instructions: 'System prompt for the worker',
+            model: { provider, model, effort: 'medium' },
+            context: 'fresh',
+            outputSchema: null,
+          },
+        ],
+      }),
+    ].join('\n')
+
+    const signal = AbortSignal.timeout(60000)
+    let out = ''
+    try {
+      const stream = await llm.stream({
+        provider,
+        model,
+        sessionId: live.id,
+        purpose: 'worker-profile-generate',
+        signal,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: [{ type: 'text', text: description }] }],
+      })
+      for await (const chunk of stream) {
+        if (!chunk || typeof chunk !== 'object') continue
+        if (chunk.type === 'text-delta') {
+          const piece = typeof chunk.text === 'string' ? chunk.text : typeof chunk.delta === 'string' ? chunk.delta : ''
+          if (piece && out.length < 48 * 1024) out += piece
+          continue
+        }
+        if (chunk.type === 'finish') break
+      }
+    } catch (error) {
+      if (signal.aborted || error?.name === 'AbortError' || error?.name === 'TimeoutError') {
+        throw new Error(t('errGenerateTimeout'))
+      }
+      throw error
+    }
+
+    const parsed = extractJsonObject(out)
+    if (!parsed || !Array.isArray(parsed.roles) || !parsed.roles.length) {
+      throw new Error(t('errGenerateInvalidJson'))
+    }
+    const orch = parsed.orchestrator && typeof parsed.orchestrator === 'object' ? parsed.orchestrator : {}
+    const orchModel = sanitizeModel(orch)
+    const usedRoleNames = new Set()
+    const uniqueRoleName = (base) => {
+      if (!usedRoleNames.has(base.toLowerCase())) {
+        usedRoleNames.add(base.toLowerCase())
+        return base
+      }
+      let idx = 2
+      while (usedRoleNames.has(`${base} ${idx}`.toLowerCase())) idx += 1
+      const candidate = `${base} ${idx}`
+      usedRoleNames.add(candidate.toLowerCase())
+      return candidate
+    }
+    const rawRoles = parsed.roles.slice(0, LIMITS.roles).map((entry, idx) => ({
+      id: `role-${randomUUID()}`,
+      order: idx,
+      name: uniqueRoleName(text(entry?.name, LIMITS.roleName) || t('defaultRoleName', { n: idx + 1 })),
+      description: text(entry?.description, LIMITS.description),
+      instructions: typeof entry?.instructions === 'string' ? entry.instructions.slice(0, LIMITS.instructions) : '',
+      context: 'fresh',
+      preset: '',
+      outputSchema: entry?.outputSchema && typeof entry.outputSchema === 'object' && !Array.isArray(entry.outputSchema) && entry.outputSchema.type === 'object'
+        ? entry.outputSchema
+        : null,
+      model: sanitizeModel(entry?.model),
+      tools: { allow: [], deny: [] },
+    }))
+
+    const profile = validateProfile({
+      id: `profile-${randomUUID()}`,
+      revision: 1,
+      name: uniqueProfileName(text(parsed.name, LIMITS.name) || t('defaultProfileName')),
+      description: text(parsed.description, LIMITS.description),
+      orchestrator: {
+        provider: orchModel.provider,
+        model: orchModel.model,
+        effort: orchModel.effort,
+        instructions: typeof orch.instructions === 'string' ? orch.instructions.slice(0, LIMITS.instructions) : '',
+      },
+      roles: rawRoles,
+    })
+
+    if (state.profiles.length >= LIMITS.profiles) throw new Error(t('errProfilesLimit', { max: LIMITS.profiles }))
+    await persist({ ...state, profiles: [...state.profiles, profile] })
+    return { profileId: profile.id }
+  }
+
   /** HTTP handler for the Settings page; the route is registered once per process. */
   const routeHandler = async (req, res) => {
     if (closed) {
-      sendJson(res, 503, { error: 'Il plugin si sta ricaricando: riprova tra un istante.' })
+      sendJson(res, 503, { error: t('errReloading') })
       return
     }
     if (!isLoopback(req)) {
-      sendJson(res, 403, { error: 'Solo accesso locale.' })
+      sendJson(res, 403, { error: t('errLocalOnly') })
       return
     }
     const url = new URL(req.url || '/', 'http://127.0.0.1')
@@ -1165,7 +1556,13 @@ export function apply(ctx) {
         sendJson(res, 200, await runRoleTest(body))
         return
       }
-      sendJson(res, 404, { error: `Route sconosciuta: ${route}` })
+      if (route === '/generate' && req.method === 'POST') {
+        const body = await readBody(req)
+        const generated = await generateProfile(body)
+        sendJson(res, 200, { ...(await stateView(url)), profileId: generated.profileId })
+        return
+      }
+      sendJson(res, 404, { error: t('errUnknownRoute', { route }) })
     } catch (error) {
       logFailure('http', error)
       const status = error?.code === 'REVISION' ? 409 : 400

@@ -167,13 +167,14 @@ function check(label, condition, detail) {
 
 // 1. Seeding, catalog and provider availability.
 const initial = await request('GET', '/state')
-check('two sample profiles seeded', initial.profiles.length === 2, `got ${initial.profiles.length}`)
+check('default developer profile seeded', initial.profiles.length === 1 && initial.profiles[0].name === 'Developer', `got ${initial.profiles.length}`)
 check('role models use available models', initial.profiles[0].roles.every((role) => role.model.provider && role.model.model))
 check('workspace listed', initial.workspaces.length === 1 && initial.workspaces[0].id === 'ws-1')
 check('route registered as prefix', calls.requests[0]?.path === '/dsh-worker-profiles' && calls.requests[0]?.kind === 'prefix')
 check('worker_profile tool registered', calls.tools.some((tool) => tool.name === 'worker_profile'))
 check('providers reported in state', initial.providers?.spawn === true && initial.providers?.fork === false, JSON.stringify(initial.providers))
-check('migrated roles carry the new defaults', initial.profiles[0].roles.every((role) => role.context === 'fresh' && role.preset === '' && role.outputSchema === null), JSON.stringify(initial.profiles[0].roles[0]))
+check('apiVersion reported in state', initial.apiVersion === 2, String(initial.apiVersion))
+check('migrated roles carry the new defaults', initial.profiles[0].roles.every((role) => role.context === 'fresh' && role.preset === ''), JSON.stringify(initial.profiles[0].roles[0]))
 
 // 2. Create, duplicate, update (including the new role fields).
 const created = await request('POST', '/action', { op: 'profile.create', payload: {}, revision: initial.revision })
@@ -273,11 +274,12 @@ sessions.set('worker-1', { id: 'worker-1', header: { origin: 'subagent', parentS
 const guardWorker = guardFn({ name: 'subagent', agent: workerAgent, arguments: {} })
 check('worker refusal does not advertise role tools', typeof guardWorker === 'string' && !guardWorker.includes('role_run'), guardWorker)
 
-// 7. Text role (second role): asynchronous parent delivery.
+// 7. Text role: asynchronous parent delivery.
 const structuredRole = saved.roles[0]
-const textRole = saved.roles[1]
+const textRoleIndex = saved.roles.findIndex((entry, idx) => idx > 0 && !entry.outputSchema)
+const textRole = saved.roles[textRoleIndex]
 const structuredSlug = roleEnum[0]
-const textSlug = roleEnum[1]
+const textSlug = roleEnum[textRoleIndex]
 const textValue = await toolDefinition.execute({ role: textSlug, task: 'scrivi lo stato dell arte' }, { agent: reloadedAgent, signal: new AbortController().signal })
 let spawn = calls.spawns.at(-1)
 check('text role uses its own model', spawn?.agentOptions?.provider === textRole.model.provider && spawn?.agentOptions?.model === textRole.model.model, JSON.stringify(spawn?.agentOptions))
@@ -309,7 +311,7 @@ check('fork role uses the fork backend', spawn?.provider === 'fork', spawn?.prov
 
 // 9b. A role that names a preset delegates persona and tools to that preset.
 const withPreset = JSON.parse(JSON.stringify(saved))
-withPreset.roles[1].preset = 'standard'
+withPreset.roles[textRoleIndex].preset = 'standard'
 const presetState = await request('POST', '/action', { op: 'profile.update', payload: { profile: withPreset }, revision: assigned.revision })
 // A profile edit re-registers the tool on the live agent, which is how the model
 // always sees the current revision.
@@ -370,6 +372,92 @@ check('session override reported as active', overridden.activeProfileId === seco
 const deleted = await request('POST', '/action', { op: 'profile.delete', payload: { id: saved.id }, revision: overridden.revision })
 check('delete removes the profile', !deleted.profiles.some((profile) => profile.id === saved.id))
 check('delete clears its workspace assignment', deleted.assignments.workspaces['ws-1'] === undefined)
+
+// 13. Validation guards: preset + fork rejected, >16 roles rejected.
+const badPreset = {
+  ...secondCopy,
+  roles: [{ ...secondCopy.roles[0], preset: 'coder-preset', context: 'fork' }],
+}
+let presetForkErr = ''
+try {
+  await request('POST', '/action', { op: 'profile.update', payload: { profile: badPreset }, revision: deleted.revision })
+} catch (error) {
+  presetForkErr = String(error?.message || error)
+}
+check('preset with fork context is rejected on save', presetForkErr.includes('400'), presetForkErr)
+
+const tooManyRoles = {
+  ...secondCopy,
+  roles: Array.from({ length: 17 }, (_, i) => ({ ...secondCopy.roles[0], id: `r-${i}`, name: `Role ${i}` })),
+}
+let limitErr = ''
+try {
+  await request('POST', '/action', { op: 'profile.update', payload: { profile: tooManyRoles }, revision: deleted.revision })
+} catch (error) {
+  limitErr = String(error?.message || error)
+}
+check('more than 16 roles is rejected on save', limitErr.includes('400'), limitErr)
+
+// 14. Role test supports draft role and forwards reasoningEffort.
+let seenEffort = ''
+const origStream = ctx.llm.stream
+ctx.llm.stream = async function* (req) {
+  seenEffort = req.reasoningEffort || ''
+  yield* origStream(req)
+}
+const draftTested = await request('POST', '/test', {
+  role: { name: 'Draft', model: { provider: 'alpha', model: 'alpha-big', effort: 'high' }, instructions: 'draft instr' },
+  sample: 'test draft',
+})
+ctx.llm.stream = origStream
+check('role test supports unsaved draft role', String(draftTested?.text || '').includes('risposta di prova'), JSON.stringify(draftTested))
+check('role test forwards reasoningEffort', seenEffort === 'high', seenEffort)
+
+// 15. Disposing a session clears its session assignment.
+const tempAgent = makeAgent('session-temp')
+agents.set('session-temp', tempAgent)
+sessions.set('session-temp', { id: 'session-temp', header: { origin: 'root', cwd: workspace.path } })
+await request('POST', '/action', { op: 'assign', payload: { scope: 'session', targetId: 'session-temp', profileId: secondCopy.id }, revision: deleted.revision })
+calls['on:agent/disposed']({ agent: tempAgent })
+await new Promise((resolve) => setTimeout(resolve, 60))
+const afterDispose = await request('GET', '/state')
+check('disposing session clears its session override', afterDispose.assignments.sessions['session-temp'] === undefined, JSON.stringify(afterDispose.assignments.sessions))
+
+// 16. Generate profile from description via LLM (handles markdown fences and invalid model fallback).
+ctx.llm.stream = async function* () {
+  yield {
+    type: 'text-delta',
+    text: '```json\n' + JSON.stringify({
+      name: 'ISCA CPU Research',
+      description: 'Ricerca CPU per ISCA',
+      orchestrator: { provider: 'alpha', model: 'alpha-small', effort: 'low', instructions: 'Delega subito' },
+      roles: [
+        { name: 'Architect', description: 'Progetta microarchitettura', instructions: 'Ragiona su IPC', model: { provider: 'fake', model: 'non-existent', effort: 'high' }, context: 'fresh', outputSchema: { type: 'object', properties: { idea: { type: 'string' } } } },
+        { name: 'SimCoder', description: 'Modifica simulatore', instructions: 'Scrivi C++', model: { provider: 'beta', model: 'beta-one', effort: 'medium' }, context: 'fresh', outputSchema: null },
+        { name: 'SimCoder', description: 'Secondo ruolo duplicato', instructions: 'Testa', model: { provider: 'alpha', model: 'alpha-small', effort: 'low' }, context: 'fresh', outputSchema: null },
+      ],
+    }) + '\n```',
+  }
+  yield { type: 'finish', reason: { kind: 'stop' } }
+}
+const generated = await request('POST', '/generate', {
+  description: 'devo inventare qualcosa in ambito cpu per pubblicare su ISCA',
+  provider: 'alpha',
+  model: 'alpha-big',
+})
+ctx.llm.stream = origStream
+const genProfile = generated.profiles.find((entry) => entry.id === generated.profileId)
+check('generate creates and selects a new profile', Boolean(genProfile) && genProfile.name === 'ISCA CPU Research', JSON.stringify(genProfile?.name))
+check('generate falls back invalid model to generator model', genProfile?.roles?.[0]?.model?.provider === 'alpha' && genProfile?.roles?.[0]?.model?.model === 'alpha-big', JSON.stringify(genProfile?.roles?.[0]?.model))
+check('generate keeps valid catalog model', genProfile?.roles?.[1]?.model?.provider === 'beta' && genProfile?.roles?.[1]?.model?.model === 'beta-one', JSON.stringify(genProfile?.roles?.[1]?.model))
+check('generate deduplicates duplicate role names', genProfile?.roles?.[2]?.name === 'SimCoder 2', JSON.stringify(genProfile?.roles?.map((r) => r.name)))
+
+// 17. Creating from classic developer template appends alongside existing ones without deleting them.
+const beforeTplCount = generated.profiles.length
+const withTemplate = await request('POST', '/action', { op: 'profile.createTemplate', payload: { template: 'developer' }, revision: generated.revision })
+const tplProfile = withTemplate.profiles.find((p) => !generated.profiles.some((before) => before.id === p.id))
+check('template developer appends without deleting existing ones', withTemplate.profiles.length === beforeTplCount + 1 && withTemplate.profiles.some((p) => p.id === genProfile.id), `${beforeTplCount} -> ${withTemplate.profiles.length}`)
+check('template developer has classic roles', Boolean(tplProfile) && tplProfile.roles.length === 4 && tplProfile.roles.some((r) => r.name === 'Implementer'), JSON.stringify(tplProfile?.roles?.map((r) => r.name)))
 
 console.log('')
 if (failures.length) {

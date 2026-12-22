@@ -101,13 +101,20 @@ to `role_run`. `workflow` is refused on purpose in that situation: its script
 routes cannot be verified, so fan-out means calling `role_run` several times in
 one step.
 
+## Creating profiles
+
+In **Settings → Worker profiles**, the toolbar provides two creation flows — both always append alongside existing profiles without removing them:
+
+- **New profile** — opens a choice between **Start from scratch (empty)** and **Template: Classic Developer** (a ready-to-use `Planner`, `Implementer`, `Tester`, `Reviewer` team mapped to your available models).
+- **Generate from description** — describe your project goal in plain language, pick a generator model from the host catalog, and the plugin calls the model (`POST /dsh-worker-profiles/generate`) to create a tailored profile with a lightweight orchestrator, specialized roles, JSON output schemas where useful, and validated model routes.
+
 ## Trying a role
 
-Each role card in Settings has a **Test** (*Prova*) button. It makes one direct
-model call with the role's instructions — no tools and no worker, so nothing is
-written on the task board — and shows the answer, the model that answered and
-the elapsed time. Use it to check that a role's model is reachable and how it
-answers before delegating real work.
+Each role card in Settings has a **Test** (*Prova*) button. It makes one direct model call with the **current draft** instructions and `reasoningEffort` — no tools and no worker, so nothing is written on the task board — and shows the answer, the model that answered and the elapsed time.
+
+## Localization
+
+Both the Settings UI and the host-side prompts, tool descriptions, and error messages adapt automatically to the host locale (`en` / `it`).
 
 ## Storage
 
@@ -129,3 +136,17 @@ start over.
 - Structured roles need a schema whose root is a JSON object of at most 8192
   serialized characters; longer or non-object schemas are rejected in the
   editor.
+
+## Development & testing
+
+No build step is required. Run the full test suite with:
+
+```sh
+npm test
+```
+
+Check the published package contents before releasing:
+
+```sh
+npm pack --dry-run
+```

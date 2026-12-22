@@ -37,6 +37,7 @@ const ctx = {
   sessions: { get: (id) => sessions.get(id) },
   workingDirectory: { get: (session) => session?.header?.cwd },
   systemPrompt: { section: () => () => {} },
+  locale: { getLocale: () => ({ id: 'it' }) },
   llm: {
     listProviders: () => [{ id: 'alpha' }, { id: 'beta' }],
     listModels: async (provider) => (provider === 'alpha'
@@ -44,7 +45,22 @@ const ctx = {
       : [{ id: 'beta-one', name: 'Beta One' }]),
     resolveModelInfo: async () => ({}),
     resolveCallConfig: async (route) => route,
-    async *stream() {
+    async *stream(req) {
+      if (req?.purpose === 'worker-profile-generate') {
+        yield {
+          type: 'text-delta',
+          text: JSON.stringify({
+            name: 'CPU ISCA Team',
+            description: 'Team generato per ISCA',
+            orchestrator: { provider: 'alpha', model: 'alpha-small', effort: 'low', instructions: 'Delega' },
+            roles: [
+              { name: 'CPU Architect', description: 'Ideazione', instructions: 'Analizza', model: { provider: 'alpha', model: 'alpha-big', effort: 'high' }, context: 'fresh', outputSchema: null },
+            ],
+          }),
+        }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+        return
+      }
       yield { type: 'text-delta', text: 'risposta di prova' }
       yield { type: 'finish', reason: { kind: 'stop' } }
     },
@@ -301,8 +317,8 @@ const text = nodes.map(textOf).join('\n')
 
 check('page title rendered', text.includes('Profili worker'))
 check('intro and global note rendered', text.includes('Libreria globale') && text.includes('sono globali'))
-check('sample profiles listed', text.includes('Ricercatore') && text.includes('Sviluppatore'))
-check('selected profile shows its roles', text.includes('Planner') && text.includes('Researcher'))
+check('default developer profile listed', text.includes('Developer'))
+check('selected profile shows its roles', text.includes('Planner') && text.includes('Implementer'))
 check('role editor fields rendered', text.includes('Istruzioni del ruolo') && text.includes('Tool consentiti'))
 const fieldSelects = () => nodes.filter((node) => String(node.props?.className || '').includes('dsh-wp-select-field'))
 check('host-styled model field rendered', fieldSelects().length >= 2, String(fieldSelects().length))
@@ -329,6 +345,8 @@ const openedRows = opened.filter((node) => node.type === 'button' && node.props.
 check('opened menu lists catalogue models', openedRows.some((row) => textOf(row).includes('alpha-big')), openedRows.map(textOf).join(' | ').slice(0, 160))
 check('opened menu groups by provider', opened.some((node) => node.props?.className === 'dsh-wp-label' && textOf(node).includes('alpha')))
 check('opened menu uses the host item classes', openedRows.every((row) => String(row.props?.className || '').includes('dsh-wp-item')))
+const openedMenuNode = opened.find((node) => String(node.props?.className || '').includes('dsh-wp-select-menu'))
+check('opened menu is scrollable', openedMenuNode?.props?.style?.overflowY === 'auto' && Boolean(openedMenuNode?.props?.style?.maxHeight))
 openedRows[0].props.onClick()
 await new Promise((resolve) => setTimeout(resolve, 120))
 
@@ -353,7 +371,7 @@ const assignment = fields[fields.length - 1]
 assignment.props.onClick({ currentTarget: { getBoundingClientRect: () => ({ left: 640, bottom: 500, width: 220 }) } })
 const assignmentMenu = await renderPage()
 const assignmentRows = assignmentMenu.filter((node) => node.type === 'button' && node.props.role === 'menuitemradio')
-const option = assignmentRows.find((row) => textOf(row).includes('Sviluppatore')) || assignmentRows[1]
+const option = assignmentRows.find((row) => textOf(row).includes('Developer')) || assignmentRows[1]
 check('assignment menu has a profile option', Boolean(option), assignmentRows.map(textOf).join(' | '))
 option.props.onClick()
 await new Promise((resolve) => setTimeout(resolve, 120))
@@ -476,6 +494,41 @@ const testedNodes = await renderPage()
 const testedText = testedNodes.map(textOf).join('\n')
 check('role test shows the answer', testedText.includes('risposta di prova'), testedText.slice(-200))
 check('role test notes it does not exercise tools', testedText.includes('solo il modello'))
+
+// Setting a preset disables role instructions and tool policy in the editor.
+const presetInput = testedNodes.find((node) => node.type === 'input' && String(node.props?.placeholder || '').includes('id del preset'))
+presetInput.props.onChange({ target: { value: 'custom-preset' } })
+const presetNodes = await renderPage()
+const disabledAllow = presetNodes.find((node) => node.type === 'input' && node.props?.disabled === true)
+check('preset disables role tool inputs', Boolean(disabledAllow))
+
+// Generate profile from description through the UI panel.
+const genToggle = findButton(presetNodes, 'Genera da descrizione')
+check('generate button present', Boolean(genToggle))
+genToggle.props.onClick()
+const genOpenNodes = await renderPage()
+const genTextarea = genOpenNodes.find((node) => node.type === 'textarea' && String(node.props?.placeholder || '').includes('ISCA'))
+check('generate description textarea rendered', Boolean(genTextarea))
+genTextarea.props.onChange({ target: { value: 'progetto cpu ISCA' } })
+const genReadyNodes = await renderPage()
+requestUrls.length = 0
+findButton(genReadyNodes, 'Genera profilo').props.onClick()
+await wait(400)
+check('generate reaches the host', requestUrls.some((url) => url.includes('/generate')), requestUrls.join(', '))
+const genDoneNodes = await renderPage()
+check('generated profile appears on page', genDoneNodes.map(textOf).join('\n').includes('CPU ISCA Team'))
+
+// New profile button offers scratch vs classic developer template.
+findButton(genDoneNodes, 'Nuovo profilo').props.onClick()
+const newChoiceNodes = await renderPage()
+const tplBtn = findButton(newChoiceNodes, 'Template: Developer classico')
+check('new profile offers classic developer template', Boolean(tplBtn))
+tplBtn.props.onClick()
+await wait(200)
+const afterTplNodes = await renderPage()
+const afterTplText = afterTplNodes.map(textOf).join('\n')
+check('developer template added alongside existing profiles', afterTplText.includes('Developer') && afterTplText.includes('CPU ISCA Team'))
+check('developer template editor shows all 4 classic roles', ['Planner', 'Implementer', 'Tester', 'Reviewer'].every((roleName) => afterTplText.includes(roleName)), afterTplText.slice(-300))
 
 console.log('')
 if (failures.length) {

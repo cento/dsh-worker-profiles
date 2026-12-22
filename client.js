@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useMemo } = React
 
     const API_PREFIX = 'dsh-worker-profiles'
+    const EXPECTED_API_VERSION = 2
 
     const DICTS = {
       en: {
@@ -88,6 +89,22 @@ window.__ModuleLoader__.load({
         testSample: 'In one short sentence, say what you would do first on this task.',
         orchestratorInstructions: 'Orchestrator instructions',
         orchestratorSuggestion: 'Used by the sessions that start from this profile: the orchestrator picks the roles and hands out their tasks.',
+        tapToRetry: 'tap to retry',
+        presetOverridesRole: 'Managed by preset: role instructions and tool policy are ignored.',
+        presetRequiresFresh: 'Presets always start with a fresh context.',
+        generateProfile: 'Generate from description',
+        generateTitle: 'Generate a worker profile',
+        generateDescLabel: 'Project goal or domain description',
+        generateDescPlaceholder: 'e.g. I need to invent a new CPU microarchitecture idea and publish at ISCA, modifying a cycle-accurate simulator and plotting results.',
+        generateModel: 'Generator model',
+        generateRun: 'Generate profile',
+        generating: 'Generating…',
+        generateCancel: 'Cancel',
+        generated: 'Profile generated',
+        newChoiceTitle: 'How do you want to create the new profile?',
+        newFromScratch: 'Start from scratch (empty)',
+        newFromDeveloperTemplate: 'Template: Classic Developer',
+        apiMismatch: 'The plugin backend is running an older version. Restart DSH Desktop to finish updating.',
       },
       it: {
         title: 'Profili worker',
@@ -161,6 +178,22 @@ window.__ModuleLoader__.load({
         testSample: 'In una frase breve, indica da cosa inizieresti su questo compito.',
         orchestratorInstructions: 'Istruzioni dell\'orchestratore',
         orchestratorSuggestion: 'Usate dalle sessioni che partono da questo profilo: l\'orchestratore sceglie i ruoli e assegna i loro compiti.',
+        tapToRetry: 'tocca per riprovare',
+        presetOverridesRole: 'Gestito dal preset: istruzioni e politica dei tool sono ignorate.',
+        presetRequiresFresh: 'I preset partono sempre con un contesto nuovo.',
+        generateProfile: 'Genera da descrizione',
+        generateTitle: 'Genera un profilo worker',
+        generateDescLabel: 'Descrizione del progetto o obiettivo',
+        generateDescPlaceholder: 'es. Devo inventare qualcosa in ambito CPU per pubblicare su ISCA, modificando il simulatore cycle-accurate e generando plot.',
+        generateModel: 'Modello generatore',
+        generateRun: 'Genera profilo',
+        generating: 'Generazione…',
+        generateCancel: 'Annulla',
+        generated: 'Profilo generato',
+        newChoiceTitle: 'Come vuoi creare il nuovo profilo?',
+        newFromScratch: 'Parti da zero (vuoto)',
+        newFromDeveloperTemplate: 'Template: Developer classico',
+        apiMismatch: 'Il backend del plugin sta eseguendo una versione precedente. Riavvia DSH Desktop per completare l\'aggiornamento.',
       },
     }
 
@@ -628,13 +661,19 @@ window.__ModuleLoader__.load({
       const t = makeT(props?.ctx || { locale: { getLocale: () => ({ id: 'en' }) } })
       const sessionId = props?.sessionId || ''
       const label = t('menuTitle')
+      const [expanded, setExpanded] = useState(overlayState.open)
+      useEffect(() => {
+        const listener = () => setExpanded(overlayState.open)
+        overlayState.listeners.add(listener)
+        return () => overlayState.listeners.delete(listener)
+      }, [])
       return h('button', {
         type: 'button',
         style: iconButtonStyle,
         title: label,
         'aria-label': label,
         'aria-haspopup': 'menu',
-        'aria-expanded': overlayState.open,
+        'aria-expanded': expanded,
         onMouseEnter: (event) => {
           event.currentTarget.style.background = 'var(--dsw-alias-bg-layer-2)'
           event.currentTarget.style.color = 'var(--dsw-alias-label-primary)'
@@ -728,6 +767,8 @@ window.__ModuleLoader__.load({
           position: 'fixed',
           right: `${rightInset}px`,
           top: `${rect.bottom + 4}px`,
+          maxHeight: 'min(360px, calc(100vh - 24px))',
+          overflowY: 'auto',
           zIndex: 1100,
         },
       },
@@ -743,7 +784,7 @@ window.__ModuleLoader__.load({
             className: 'dsh-wp-label',
             style: { cursor: state.error ? 'pointer' : 'default' },
             onClick: state.error ? () => load(state.sessionId) : undefined,
-          }, state.error ? `${t('error')}: tocca per riprovare` : '…'))
+          }, state.error ? `${t('error')}: ${t('tapToRetry')}` : '…'))
     }
 
     /** Model choices grouped by provider, plus the value a role already holds. */
@@ -765,7 +806,7 @@ window.__ModuleLoader__.load({
      * uses, instead of a native `<select>` whose size and popup cannot follow
      * the theme.
      */
-    function FieldSelect({ value, options, placeholder, onChange }) {
+    function FieldSelect({ value, options, placeholder, disabled, onChange }) {
       const [open, setOpen] = useState(false)
       const [rect, setRect] = useState(null)
       const current = (options || []).find((option) => option.value === value)
@@ -773,15 +814,20 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (!open) return
+        const getMenu = () => (typeof document !== 'undefined' && document.querySelector ? document.querySelector('.dsh-wp-select-menu') : null)
         const onPointer = (event) => {
-          const menu = typeof document !== 'undefined' && document.querySelector ? document.querySelector('.dsh-wp-select-menu') : null
+          const menu = getMenu()
           const field = event.target?.closest?.('.dsh-wp-select-field')
           if (menu && !menu.contains(event.target) && !field) setOpen(false)
         }
         const onKey = (event) => {
           if (event.key === 'Escape') setOpen(false)
         }
-        const onScroll = () => setOpen(false)
+        const onScroll = (event) => {
+          const menu = getMenu()
+          if (menu && menu.contains(event.target)) return
+          setOpen(false)
+        }
         if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('mousedown', onPointer, true)
         if (typeof window !== 'undefined' && window.addEventListener) {
           window.addEventListener('keydown', onKey)
@@ -821,6 +867,7 @@ window.__ModuleLoader__.load({
       const field = h('button', {
         type: 'button',
         className: 'dsh-wp-select-field',
+        disabled: Boolean(disabled),
         'aria-haspopup': 'listbox',
         'aria-expanded': open,
         style: {
@@ -830,15 +877,19 @@ window.__ModuleLoader__.load({
           justifyContent: 'space-between',
           gap: '8px',
           textAlign: 'left',
-          cursor: 'pointer',
+          cursor: disabled ? 'default' : 'pointer',
+          opacity: disabled ? 0.55 : 1,
         },
         onClick: (event) => {
+          if (disabled) return
           if (open) {
             setOpen(false)
             return
           }
           const box = event.currentTarget.getBoundingClientRect()
-          setRect({ left: box.left, bottom: box.bottom, width: box.width })
+          const vh = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 800
+          const flipUp = box.bottom + 280 > vh && box.top > 280
+          setRect({ left: box.left, top: box.top, bottom: box.bottom, width: box.width, flipUp, vh })
           setOpen(true)
         },
       },
@@ -855,7 +906,10 @@ window.__ModuleLoader__.load({
             style: {
               position: 'fixed',
               left: `${rect.left}px`,
-              top: `${rect.bottom + 4}px`,
+              ...(rect.flipUp
+                ? { bottom: `${Math.max(12, rect.vh - rect.top + 4)}px`, maxHeight: `${Math.min(320, Math.max(120, rect.top - 16))}px` }
+                : { top: `${rect.bottom + 4}px`, maxHeight: `${Math.min(320, Math.max(120, rect.vh - rect.bottom - 16))}px` }),
+              overflowY: 'auto',
               minWidth: `${Math.max(rect.width, 200)}px`,
               zIndex: 1100,
             },
@@ -898,7 +952,7 @@ window.__ModuleLoader__.load({
       const runTest = () => {
         if (test.pending) return
         setTest({ ...idleTest, pending: true })
-        void call('test', { profileId, roleId: role.id, sample: t('testSample') })
+        void call('test', { profileId, roleId: role.id, role, sample: t('testSample') })
           .then((result) => setTest({
             ...idleTest,
             pending: false,
@@ -928,10 +982,12 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', style: S.buttonGhost, title: t('moveDown'), disabled: index === total - 1, onClick: () => onMove(1) }, '↓'),
         h('button', { type: 'button', style: S.buttonGhost, onClick: onRemove }, t('remove')))
 
+      const hasPreset = Boolean(String(role.preset || '').trim())
+
       const nameAndModel = h('div', { style: S.row },
         h('label', { style: S.field },
           h('span', { style: S.label }, t('roleName')),
-          h('input', { style: S.input, value: role.name || '', onChange: (event) => set({ name: event.target.value }) })),
+          h('input', { style: S.input, maxLength: 60, value: role.name || '', onChange: (event) => set({ name: event.target.value }) })),
         h('label', { style: S.field },
           h('span', { style: S.label }, t('roleModel')),
           h(FieldSelect, {
@@ -950,16 +1006,24 @@ window.__ModuleLoader__.load({
 
       const description = h('label', { style: S.field },
         h('span', { style: S.label }, t('roleDesc')),
-        h('textarea', { style: { ...S.textarea, minHeight: '48px' }, value: role.description || '', onChange: (event) => set({ description: event.target.value }) }))
+        h('textarea', { style: { ...S.textarea, minHeight: '48px' }, maxLength: 1200, value: role.description || '', onChange: (event) => set({ description: event.target.value }) }))
 
       const instructions = h('label', { style: S.field },
         h('span', { style: S.label }, t('roleInstructions')),
-        h('textarea', { style: S.textarea, value: role.instructions || '', onChange: (event) => set({ instructions: event.target.value }) }))
+        h('textarea', {
+          style: { ...S.textarea, opacity: hasPreset ? 0.55 : 1 },
+          maxLength: 6000,
+          disabled: hasPreset,
+          value: role.instructions || '',
+          onChange: (event) => set({ instructions: event.target.value }),
+        }),
+        hasPreset ? h('span', { style: S.hint }, t('presetOverridesRole')) : null)
 
       const effort = h('label', { style: S.field },
         h('span', { style: S.label }, t('roleEffort')),
         h('input', {
           style: S.input,
+          maxLength: 40,
           value: role.model?.effort || '',
           placeholder: 'default',
           onChange: (event) => set({ model: { ...(role.model || {}), effort: event.target.value } }),
@@ -969,14 +1033,16 @@ window.__ModuleLoader__.load({
         h('label', { style: S.field },
           h('span', { style: S.label }, t('toolsAllow')),
           h('input', {
-            style: S.input,
+            style: { ...S.input, opacity: hasPreset ? 0.55 : 1 },
+            disabled: hasPreset,
             value: (role.tools?.allow || []).join(', '),
             onChange: (event) => set({ tools: { ...(role.tools || {}), allow: splitList(event.target.value) } }),
           })),
         h('label', { style: S.field },
           h('span', { style: S.label }, t('toolsDeny')),
           h('input', {
-            style: S.input,
+            style: { ...S.input, opacity: hasPreset ? 0.55 : 1 },
+            disabled: hasPreset,
             value: (role.tools?.deny || []).join(', '),
             onChange: (event) => set({ tools: { ...(role.tools || {}), deny: splitList(event.target.value) } }),
           })))
@@ -988,20 +1054,27 @@ window.__ModuleLoader__.load({
       const contextField = h('label', { style: S.field },
         h('span', { style: S.label }, t('context')),
         h(FieldSelect, {
-          value: providers?.fork ? (role.context === 'fork' ? 'fork' : 'fresh') : 'fresh',
+          disabled: hasPreset,
+          value: hasPreset ? 'fresh' : (providers?.fork ? (role.context === 'fork' ? 'fork' : 'fresh') : 'fresh'),
           options: contextOptions,
           placeholder: t('contextFresh'),
           onChange: (next) => set({ context: next === 'fork' ? 'fork' : 'fresh' }),
         }),
-        providers?.fork ? null : h('span', { style: S.hint }, t('contextUnavailable')))
+        hasPreset
+          ? h('span', { style: S.hint }, t('presetRequiresFresh'))
+          : (providers?.fork ? null : h('span', { style: S.hint }, t('contextUnavailable'))))
 
       const presetField = h('label', { style: S.field },
         h('span', { style: S.label }, t('preset')),
         h('input', {
           style: S.input,
+          maxLength: 160,
           value: role.preset || '',
           placeholder: t('presetPlaceholder'),
-          onChange: (event) => set({ preset: event.target.value }),
+          onChange: (event) => {
+            const preset = event.target.value
+            set(preset.trim() ? { preset, context: 'fresh' } : { preset })
+          },
         }),
         h('span', { style: S.hint }, t('presetHint')))
 
@@ -1045,6 +1118,11 @@ window.__ModuleLoader__.load({
       // Schema text as it is being typed inside each role editor: the editor
       // owns the textarea, the page only needs it to gate Save.
       const [schemaTexts, setSchemaTexts] = useState({})
+      const [genOpen, setGenOpen] = useState(false)
+      const [newOpen, setNewOpen] = useState(false)
+      const [genDesc, setGenDesc] = useState('')
+      const [genModel, setGenModel] = useState('')
+      const [generating, setGenerating] = useState(false)
 
       /** Show a short confirmation in the toolbar. */
       const announce = (message) => {
@@ -1104,6 +1182,7 @@ window.__ModuleLoader__.load({
             setDraft(null)
           }
           setSchemaTexts({})
+          notifyProfiles()
           announce(t(op === 'assign' ? 'assigned' : 'saved'))
           return next
         } catch (caught) {
@@ -1122,13 +1201,20 @@ window.__ModuleLoader__.load({
         setSchemaTexts({})
       }
 
-      const create = async () => {
+      const create = async (template = '') => {
+        if (dirty && !window.confirm(t('confirmDiscard'))) return
         const before = new Set((data?.profiles || []).map((profile) => profile.id))
+        setNewOpen(false)
+        if (template) {
+          await run('profile.createTemplate', { template }, (next) => next.profiles.find((profile) => !before.has(profile.id)))
+          return
+        }
         await run('profile.create', {}, (next) => next.profiles.find((profile) => !before.has(profile.id)))
       }
 
       const duplicate = async () => {
         if (!selectedId) return
+        if (dirty && !window.confirm(t('confirmDiscard'))) return
         const before = new Set((data?.profiles || []).map((profile) => profile.id))
         await run('profile.duplicate', { id: selectedId }, (next) => next.profiles.find((profile) => !before.has(profile.id)))
       }
@@ -1195,10 +1281,10 @@ window.__ModuleLoader__.load({
         if (!draft) return null
         const nameField = h('label', { style: S.field },
           h('span', { style: S.label }, t('name')),
-          h('input', { style: S.input, value: draft.name || '', onChange: (event) => setDraft({ ...draft, name: event.target.value }) }))
+          h('input', { style: S.input, maxLength: 80, value: draft.name || '', onChange: (event) => setDraft({ ...draft, name: event.target.value }) }))
         const descriptionField = h('label', { style: S.field },
           h('span', { style: S.label }, t('description')),
-          h('textarea', { style: { ...S.textarea, minHeight: '52px' }, value: draft.description || '', onChange: (event) => setDraft({ ...draft, description: event.target.value }) }))
+          h('textarea', { style: { ...S.textarea, minHeight: '52px' }, maxLength: 1200, value: draft.description || '', onChange: (event) => setDraft({ ...draft, description: event.target.value }) }))
         // Instructions may be written before a model is picked: the object then
         // keeps empty provider/model, and only goes back to `null` when both are
         // empty, so typing here never silently drops the text.
@@ -1226,6 +1312,7 @@ window.__ModuleLoader__.load({
           h('span', { style: S.label }, t('orchestratorInstructions')),
           h('textarea', {
             style: { ...S.textarea, minHeight: '64px' },
+            maxLength: 6000,
             value: draft.orchestrator?.instructions || '',
             onChange: (event) => patchOrchestrator({ instructions: event.target.value }),
           }))
@@ -1334,22 +1421,110 @@ window.__ModuleLoader__.load({
         (data?.catalogFailures || []).length
           ? h('div', { style: S.note }, t('catalogNote', { list: data.catalogFailures.map((entry) => entry.provider).join(', ') }))
           : null,
+        data && data.apiVersion !== EXPECTED_API_VERSION
+          ? h('div', { style: S.errorBox }, t('apiMismatch'))
+          : null,
         error ? h('div', { style: S.errorBox }, `${t('error')}: ${error}`) : null)
 
       const toolbar = h('div', { style: S.bar },
-        h('button', { type: 'button', style: S.buttonPrimary, disabled: busy, onClick: create }, t('newProfile')),
-        h('button', { type: 'button', style: S.button, disabled: busy || !selectedId, onClick: duplicate }, t('duplicate')),
-        h('button', { type: 'button', style: S.button, disabled: busy || !draft, onClick: remove }, t('remove')),
+        h('button', {
+          type: 'button',
+          style: S.buttonPrimary,
+          disabled: busy || generating,
+          onClick: () => {
+            setGenOpen(false)
+            setNewOpen((open) => !open)
+          },
+        }, t('newProfile')),
         h('button', {
           type: 'button',
           style: S.button,
-          disabled: busy || refreshing,
+          disabled: busy || generating,
+          onClick: () => {
+            setNewOpen(false)
+            if (!genModel && data?.models?.length) setGenModel(modelKey(data.models[0]))
+            setGenOpen((open) => !open)
+          },
+        }, t('generateProfile')),
+        h('button', { type: 'button', style: S.button, disabled: busy || generating || !selectedId, onClick: duplicate }, t('duplicate')),
+        h('button', { type: 'button', style: S.button, disabled: busy || generating || !draft, onClick: remove }, t('remove')),
+        h('button', {
+          type: 'button',
+          style: S.button,
+          disabled: busy || generating || refreshing,
           onClick: () => load(undefined, true),
         }, refreshing ? t('reloading') : t('reload')),
         h('span', { style: { flex: 1 } }),
         dirty ? h('span', { style: S.status }, t('dirty')) : (flash ? h('span', { style: S.okText }, flash) : null))
 
-      return h('div', { className: 'dsh-wp-page', style: S.page }, h('style', null, PAGE_CSS), header, toolbar,
+      const runGenerate = async () => {
+        const selectedModel = genModel || (data?.models?.[0] ? modelKey(data.models[0]) : '')
+        if (!genDesc.trim() || !selectedModel || generating) return
+        if (dirty && !window.confirm(t('confirmDiscard'))) return
+        const [provider, ...rest] = selectedModel.split('::')
+        setGenerating(true)
+        setError('')
+        try {
+          const next = await call('generate', { description: genDesc, provider, model: rest.join('::') })
+          setData(next)
+          const createdProfile = next.profiles.find((entry) => entry.id === next.profileId) || next.profiles[next.profiles.length - 1]
+          if (createdProfile) {
+            setSelectedId(createdProfile.id)
+            setDraft(clone(createdProfile))
+          }
+          setSchemaTexts({})
+          setGenDesc('')
+          setGenOpen(false)
+          notifyProfiles()
+          announce(t('generated'))
+        } catch (caught) {
+          setError(String(caught?.message || caught))
+        } finally {
+          setGenerating(false)
+        }
+      }
+
+      const generatePanel = !genOpen ? null : h('div', { style: { ...S.panel, marginBottom: '16px' } },
+        h('h3', { style: S.sectionTitle }, t('generateTitle')),
+        h('label', { style: S.field },
+          h('span', { style: S.label }, t('generateDescLabel')),
+          h('textarea', {
+            style: { ...S.textarea, minHeight: '72px' },
+            maxLength: 8000,
+            placeholder: t('generateDescPlaceholder'),
+            value: genDesc,
+            onChange: (event) => setGenDesc(event.target.value),
+          })),
+        h('label', { style: S.field },
+          h('span', { style: S.label }, t('generateModel')),
+          h(FieldSelect, {
+            value: genModel || (data?.models?.[0] ? modelKey(data.models[0]) : ''),
+            options: modelOptions(t, data?.models || [], null),
+            placeholder: t('modelRequired'),
+            onChange: (next) => setGenModel(next),
+          })),
+        h('div', { style: { ...S.bar, margin: 0 } },
+          h('button', {
+            type: 'button',
+            style: S.buttonPrimary,
+            disabled: generating || !genDesc.trim() || !(genModel || data?.models?.length),
+            onClick: runGenerate,
+          }, generating ? t('generating') : t('generateRun')),
+          h('button', {
+            type: 'button',
+            style: S.button,
+            disabled: generating,
+            onClick: () => setGenOpen(false),
+          }, t('generateCancel'))))
+
+      const newProfilePanel = !newOpen ? null : h('div', { style: { ...S.panel, marginBottom: '16px' } },
+        h('h3', { style: S.sectionTitle }, t('newChoiceTitle')),
+        h('div', { style: { ...S.bar, margin: 0 } },
+          h('button', { type: 'button', style: S.buttonPrimary, disabled: busy, onClick: () => create('') }, t('newFromScratch')),
+          h('button', { type: 'button', style: S.button, disabled: busy, onClick: () => create('developer') }, t('newFromDeveloperTemplate')),
+          h('button', { type: 'button', style: S.buttonGhost, disabled: busy, onClick: () => setNewOpen(false) }, t('generateCancel'))))
+
+      return h('div', { className: 'dsh-wp-page', style: S.page }, h('style', null, PAGE_CSS), header, toolbar, newProfilePanel, generatePanel,
         h('div', { style: S.layout }, renderList(), h('div', null, renderEditor(), renderAssignments())))
     }
 

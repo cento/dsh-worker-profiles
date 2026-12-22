@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Profili worker",
-    "description": "Libreria globale di team di worker, modificabile in Impostazioni → Profili worker e selezionabile dall'icona del profilo worker nell'intestazione della sessione. Ogni ruolo ha il proprio modello, contesto nuovo o fork, preset agente opzionale e JSON Schema, e l'agente delega con un unico tool role_run."
+    "description": "Libreria globale di team di worker specializzati per DeepSeek Harness. Crea profili da zero, dal template Developer classico oppure generalo da una descrizione del progetto tramite LLM. Ogni ruolo ha il proprio modello, reasoning effort, contesto nuovo o fork, preset agente e JSON Schema opzionali, test su bozza e delega tramite role_run."
   }
 }

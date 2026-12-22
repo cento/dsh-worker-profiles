@@ -1,9 +1,31 @@
 {
   "name": "dsh-worker-profiles",
-  "version": "0.2.0",
-  "private": true,
+  "version": "0.3.0",
   "type": "module",
-  "description": "Global worker profiles: named roles with their own model, instructions and tool policy, selected per workspace and delegated through role tools.",
+  "description": "Global library of specialized worker teams for DeepSeek Harness: role-based delegation via role_run, Classic Developer template, AI profile generation from description, draft role testing, and workspace/session overrides.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dshmarket",
+    "deepseek-harness",
+    "workers",
+    "subagents",
+    "orchestration",
+    "roles"
+  ],
+  "license": "MIT",
+  "author": "Andrea",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cento/dsh-worker-profiles.git"
+  },
+  "homepage": "https://github.com/cento/dsh-worker-profiles#readme",
+  "bugs": {
+    "url": "https://github.com/cento/dsh-worker-profiles/issues"
+  },
+  "scripts": {
+    "test": "node --test test/*.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -16,7 +38,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
-    "icon.svg"
+    "icon.svg",
+    "LICENSE"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.1"
