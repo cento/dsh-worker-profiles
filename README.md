@@ -121,11 +121,13 @@ Each role card in Settings has a **Test** (*Prova*) button. It makes one direct 
 
 ## Screenshots
 
-Add screenshots of your DSH Desktop instance to `docs/` and link them here:
+### Settings & Profile Templates
 
-- `docs/settings.png` — Settings → Worker profiles editor
-- `docs/session-menu.png` — Header icon and session profile switcher
-- `docs/generate.png` — Generate from description panel
+![Settings → Worker profiles editor and templates](docs/settings.png)
+
+### Generate Profile from Description
+
+![Generate a worker profile from description](docs/generate.png)
 
 ## Localization
 
