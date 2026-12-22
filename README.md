@@ -1,0 +1,131 @@
+# Worker profiles
+
+A global library of worker teams for DeepSeek Harness. Define once which roles
+your work needs and which model runs each role; every project then picks the
+profile it works with instead of redefining a delegation policy. The agent
+delegates to those roles through a single `role_run` tool.
+
+## What a profile is
+
+A profile groups named roles. Its fields are:
+
+- a **name** and a **description** of the team;
+- an **orchestrator**: provider, model and optional reasoning effort, plus
+  free-text **orchestrator instructions**;
+- **roles**, at most 16 per profile and with unique names.
+
+The orchestrator model is only a suggestion. It is recorded in the profile and
+offered to new sessions, but it never forces the model a session runs on.
+
+Each role holds:
+
+- a **name** and a **description** of the tasks it owns;
+- **instructions**, delivered to the worker as its system prompt;
+- a **model** (provider, model, optional reasoning effort) taken from the routes
+  the host authorizes for workers. The role owns this model: the caller cannot
+  override it;
+- a **context** mode: `fresh` (the default: the worker starts without the
+  conversation) or `fork` (the worker starts with the parent's completed
+  turns). `fork` needs a host that can hand the child context; where it is not
+  available the option is hidden and the worker starts fresh;
+- an optional **preset**: the id of an existing DSH agent preset. The preset
+  then owns persona and tool composition, and the profile adds neither
+  instructions nor tool policy for that role — it only spawns it. A role with a
+  preset can only use `fresh` context;
+- an optional **output schema**: a JSON Schema describing the object the worker
+  must return. Its root must be a JSON object, and its serialized form stays
+  under 8192 characters;
+- an optional **tool policy** (allowed and denied tools), applied only when the
+  role has no preset.
+
+## Where you use it
+
+Two entry points, both in the app shell:
+
+- **Settings → Worker profiles** — the full editor. The page lists the global
+  library on the left and the selected profile on the right, with one card per
+  role. Edits are global: they change every project that uses the profile.
+- **The worker-profile icon in the session header** — a small menu that switches
+  the profile for the current session only, including back to the workspace
+  default.
+
+## Choosing a profile for a project
+
+Two assignments exist:
+
+- a **workspace default**, inherited by every session opened in that workspace;
+- a **session override** for a single session.
+
+Both are set on the Settings page and stored with the profile library. A session
+override wins over the workspace default, and a subagent inherits the profile of
+the session that spawned it.
+
+## What the agent sees
+
+With a profile active, the roles are exposed through **one** delegation tool,
+`role_run`. Its `role` parameter is an enum of the profile's role slugs (built
+from the role names), and its description lists what each role owns. Because it
+is a single tool, the agent can call `role_run` several times in the same step:
+that is the supported fan-out, run in parallel. A worker (a subagent) cannot
+delegate at all.
+
+A read-only `worker_profile` tool lets the agent inspect the active team — role
+slugs, models, context and whether a role returns structured JSON — and whether
+the profile comes from the workspace default or a session override.
+
+A role's model is part of the role: `role_run` gives the caller no way to choose
+another one, so a delegation always runs on the model the role declares.
+
+Results depend on the role's output schema:
+
+- a role with an **output schema** answers through a structured-output
+  contract, and the caller receives the validated JSON value;
+- a role without one answers in prose; that answer is reported back
+  asynchronously, as a message from the worker.
+
+The profile also shapes the system prompt:
+
+- a **team section** lists the active profile's roles and asks the agent to
+  delegate by role with `role_run`;
+- an **orchestrator section** is delivered to root sessions of that profile. It
+  carries the orchestrator instructions and mentions the suggested orchestrator
+  model; when the session runs on another model, the section says that the
+  suggestion does not apply.
+
+## Guard on generic delegation
+
+With a profile active, the generic delegation tools `subagent`, `subagent_fork`
+and `delegate_with_policy` are accepted only when they name the same model as
+one of the profile's roles; otherwise they are refused with a reason that points
+to `role_run`. `workflow` is refused on purpose in that situation: its script
+routes cannot be verified, so fan-out means calling `role_run` several times in
+one step.
+
+## Trying a role
+
+Each role card in Settings has a **Test** (*Prova*) button. It makes one direct
+model call with the role's instructions — no tools and no worker, so nothing is
+written on the task board — and shows the answer, the model that answered and
+the elapsed time. Use it to check that a role's model is reachable and how it
+answers before delegating real work.
+
+## Storage
+
+The library and the assignments live in one JSON file under the DSH home
+(`worker-profiles.json`). The file is written atomically, and the previous state
+is kept in a `.bak` copy beside it. Its format version is 2; a version 1 file is
+migrated when it is loaded. Uninstalling the plugin leaves the file untouched,
+so a later reinstall finds the same profiles and assignments; delete the file to
+start over.
+
+## Limits
+
+- A profile holds at most 16 roles with unique names, and the library holds at
+  most 40 profiles.
+- Models are chosen from the catalog the host can reach at that moment; a role
+  whose model disappears keeps it and is shown as unavailable.
+- `fork` context and agent presets depend on the host: unavailable capabilities
+  are hidden instead of failing at delegation time.
+- Structured roles need a schema whose root is a JSON object of at most 8192
+  serialized characters; longer or non-object schemas are rejected in the
+  editor.

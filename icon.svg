@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Worker profiles">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#1f2430"/>
+  <g stroke="#7aa2f7" stroke-width="2.4" stroke-linecap="round">
+    <path d="M32 30V18"/>
+    <path d="M32 34 19 42"/>
+    <path d="M32 34 45 42"/>
+  </g>
+  <circle cx="32" cy="14" r="6" fill="#7aa2f7"/>
+  <circle cx="32" cy="34" r="5.2" fill="#c0caf5"/>
+  <circle cx="18" cy="45" r="5" fill="#9ece6a"/>
+  <circle cx="46" cy="45" r="5" fill="#e0af68"/>
+</svg>

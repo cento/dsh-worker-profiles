@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worker profiles",
+    "description": "A global library of worker teams, edited in Settings → Worker profiles and switched from the worker-profile icon in the session header. Roles carry their own model, fresh or fork context, an optional agent preset and JSON Schema, and the agent delegates through a single role_run tool."
+  }
+}

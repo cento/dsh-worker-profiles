@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Plugin runtime state: lives in the DSH home, never in the package
+worker-profiles.json
+worker-profiles.json.bak
+*.bak
+*.tmp
+
+# Logs and crash reports
+*.log
+npm-debug.log*
+
+# Test and tooling output
+coverage/
+.nyc_output/
+.tmp/
+
+# Packaging output
+*.tgz
+
+# Editor and OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
