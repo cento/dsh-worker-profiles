@@ -7,21 +7,27 @@ delegates to those roles through a single `role_run` tool.
 
 ## Installation
 
-### From DSH Desktop / `dshmarket`
+### From DSH Desktop (Recommended)
 
-Search for **`dsh-worker-profiles`** in the DSH plugin market and install it directly, then restart DSH Desktop if prompted.
+1. Open **DSH Desktop**.
+2. Go to **Settings → Plugins** (or **Plugin Market** / **Add plugin**).
+3. Search for or enter **`dsh-worker-profiles`**.
+4. Click **Install**, then **Enable now** (restart DSH Desktop if prompted).
 
 ### Via DSH CLI
 
+Close DSH Desktop first, then run:
+
 ```sh
-dsh plugin add dsh-worker-profiles
+dsh plugin --profile desktop add dsh-worker-profiles
 ```
 
-### From GitHub source (local development)
+*(If you run `dsh web`, use `--profile web` instead of `--profile desktop`.)*
+
+### From GitHub source
 
 ```sh
-git clone https://github.com/cento/dsh-worker-profiles.git
-dsh plugin add ./dsh-worker-profiles
+dsh plugin --profile desktop add github:cento/dsh-worker-profiles
 ```
 
 ## What a profile is
