@@ -20,14 +20,15 @@ let handler = null
 /** Providers the stubbed subagent registry exposes; the fork test flips `fork`. */
 const available = { spawn: true, fork: false }
 
-const workspace = { id: 'ws-1', path: 'D:\\work\\demo', title: 'demo' }
-const session = { id: 'session-1', header: { origin: 'root', cwd: 'D:\\work\\demo' } }
+const wsRoot = join(tmpdir(), 'dsh-demo-ws')
+const workspace = { id: 'ws-1', path: wsRoot, title: 'demo' }
+const session = { id: 'session-1', header: { origin: 'root', cwd: wsRoot } }
 const structuredValue = { plan: 'piano strutturato' }
 
 function makeAgent(id, extra = {}) {
   return {
     id,
-    options: { cwd: 'D:\\work\\demo' },
+    options: { cwd: wsRoot },
     ctx: {
       effect: (fn) => fn(),
       tools: {
@@ -233,7 +234,7 @@ check('workspace assignment stored', assigned.assignments.workspaces['ws-1'] ===
 calls.tools.length = 0
 const reloadedAgent = makeAgent('session-2')
 agents.set('session-2', reloadedAgent)
-sessions.set('session-2', { id: 'session-2', header: { origin: 'root', cwd: 'D:\\work\\demo\\sub' } })
+sessions.set('session-2', { id: 'session-2', header: { origin: 'root', cwd: join(wsRoot, 'sub') } })
 calls['on:agent/created']({ agent: reloadedAgent })
 const registered = calls.tools.filter((tool) => tool.agent === 'session-2')
 check('one delegation tool registered', registered.length === 1 && registered[0].name === 'role_run', registered.map((tool) => tool.name).join(','))
