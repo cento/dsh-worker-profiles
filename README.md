@@ -5,6 +5,25 @@ your work needs and which model runs each role; every project then picks the
 profile it works with instead of redefining a delegation policy. The agent
 delegates to those roles through a single `role_run` tool.
 
+## Installation
+
+### From DSH Desktop / `dshmarket`
+
+Search for **`dsh-worker-profiles`** in the DSH plugin market and install it directly, then restart DSH Desktop if prompted.
+
+### Via DSH CLI
+
+```sh
+dsh plugin add dsh-worker-profiles
+```
+
+### From GitHub source (local development)
+
+```sh
+git clone https://github.com/cento/dsh-worker-profiles.git
+dsh plugin add ./dsh-worker-profiles
+```
+
 ## What a profile is
 
 A profile groups named roles. Its fields are:
