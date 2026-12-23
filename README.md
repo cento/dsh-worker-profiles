@@ -156,7 +156,7 @@ Each role card in Settings has a **Test** (*Prova*) button. It makes one direct 
 
 ## Localization
 
-Both the Settings UI and the host-side prompts, tool descriptions, and error messages adapt automatically to the host locale (`en` / `it`).
+Both the Settings UI and the host-side prompts, tool descriptions, and error messages adapt automatically to the host locale (`en` / `it` / `zh`).
 
 ## Storage
 

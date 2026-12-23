@@ -1,6 +1,6 @@
 {
   "name": "dsh-worker-profiles",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Global library of specialized worker teams for DeepSeek Harness: role-based delegation via role_run, Classic Developer template, AI profile generation from description, draft role testing, and workspace/session overrides.",
   "keywords": [

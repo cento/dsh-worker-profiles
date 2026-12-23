@@ -10,9 +10,10 @@
  * Run: node test/regression.mjs
  */
 
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'worker-profiles-reg-'))
 
@@ -190,11 +191,17 @@ const stEn = (await rawRequest('POST', '/action', { op: 'profile.createTemplate'
 const enReview = stEn.profiles.find((p) => !stIt.profiles.some((b) => b.id === p.id))
 check('english locale localizes template description', String(enReview?.description || '').includes('security'), enReview?.description)
 
+activeLocale = 'zh'
+const stZh = (await rawRequest('POST', '/action', { op: 'profile.createTemplate', payload: { template: 'review' }, revision: stEn.revision })).body
+const zhReview = stZh.profiles.find((p) => !stEn.profiles.some((b) => b.id === p.id))
+check('chinese locale localizes template description', String(zhReview?.description || '').includes('安全性'), zhReview?.description)
+activeLocale = 'en'
+
 // 3. Name clash on update rejected.
 const clashAttempt = await rawRequest('POST', '/action', {
   op: 'profile.update',
   payload: { profile: { ...itReview, name: st0.profiles[0].name } },
-  revision: stEn.revision,
+  revision: stZh.revision,
 })
 check('renaming profile to existing name returns 400', clashAttempt.status === 400, String(clashAttempt.status))
 
@@ -206,7 +213,7 @@ check('worker_profile returns null when unassigned', wpNone.profile === null)
 const stAssign = (await rawRequest('POST', '/action', {
   op: 'assign',
   payload: { scope: 'workspace', targetId: workspace.id, profileId: st0.profiles[0].id },
-  revision: stEn.revision,
+  revision: stZh.revision,
 })).body
 const wpActive = wpTool.execute({}, { agent: rootAgent })
 check('worker_profile reports assigned profile and roles', wpActive.profile === 'Developer' && wpActive.roles.length === 4, JSON.stringify(wpActive))
@@ -378,6 +385,75 @@ check('41st profile.createTemplate rejected with 400', tpl41.status === 400, Str
 
 const gen41 = await rawRequest('POST', '/generate', { description: 'one too many', provider: 'alpha', model: 'alpha-pro' })
 check('41st generate rejected with 400', gen41.status === 400, String(gen41.status))
+
+// 11. Translation parity & placeholder checks across en, it, and zh.
+function extractDict(source, constName) {
+  const start = source.indexOf(`const ${constName} = {`)
+  if (start < 0) throw new Error(`Missing ${constName}`)
+  let depth = 0
+  let inString = false
+  let quote = ''
+  let escaped = false
+  let end = -1
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    const ch = source[i]
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === quote) {
+        inString = false
+      }
+      continue
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      inString = true
+      quote = ch
+      continue
+    }
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) {
+        end = i + 1
+        break
+      }
+    }
+  }
+  if (end < 0) throw new Error(`Unterminated ${constName}`)
+  return runInNewContext(`(${source.slice(source.indexOf('{', start), end)})`)
+}
+
+function checkDictParity(name, dicts) {
+  const langs = ['en', 'it', 'zh']
+  const baseKeys = Object.keys(dicts.en).sort()
+  for (const lang of langs) {
+    const keys = Object.keys(dicts[lang] || {}).sort()
+    const missing = baseKeys.filter((k) => !Object.hasOwn(dicts[lang] || {}, k))
+    const extra = keys.filter((k) => !Object.hasOwn(dicts.en, k))
+    check(`${name}.${lang} has all keys`, missing.length === 0 && extra.length === 0, `missing=[${missing.join(',')}] extra=[${extra.join(',')}]`)
+    const empty = keys.filter((k) => typeof dicts[lang][k] !== 'string' || !dicts[lang][k].trim())
+    check(`${name}.${lang} has no empty translations`, empty.length === 0, empty.join(','))
+    const badVars = []
+    for (const key of baseKeys) {
+      if (!Object.hasOwn(dicts[lang] || {}, key)) continue
+      const varsOf = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',')
+      if (varsOf(dicts.en[key]) !== varsOf(dicts[lang][key])) badVars.push(key)
+    }
+    check(`${name}.${lang} placeholders match en`, badVars.length === 0, badVars.join(','))
+  }
+}
+
+const hostSrc = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+checkDictParity('HOST_DICTS', extractDict(hostSrc, 'HOST_DICTS'))
+checkDictParity('DICTS', extractDict(clientSrc, 'DICTS'))
+
+for (const lang of ['en', 'it', 'zh']) {
+  const meta = JSON.parse(readFileSync(new URL(`../locale/${lang}.json`, import.meta.url), 'utf8'))?.meta
+  check(`locale/${lang}.json has title and description`, Boolean(meta?.title?.trim()) && Boolean(meta?.description?.trim()))
+}
 
 console.log('')
 if (failures.length) {

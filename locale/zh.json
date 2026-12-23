@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worker 团队配置",
+    "description": "DeepSeek Harness 全局 Worker 团队配置库。支持从零创建、使用经典 Developer 等模板，或根据项目描述由 LLM 自动生成配置。每个角色拥有独立模型、推理强度、新建或分叉上下文、可选预设与 JSON Schema、草稿测试及通过 role_run 工具委派执行。"
+  }
+}

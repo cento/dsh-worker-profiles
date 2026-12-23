@@ -2,6 +2,12 @@
 
 All notable changes to `dsh-worker-profiles` are documented in this file.
 
+## [0.4.1] - 2026-12-23
+
+### Added
+- Simplified Chinese (`zh`) localization across host prompts, UI, and `locale/zh.json`.
+- Automated i18n parity and placeholder checks (`en`, `it`, `zh`) in `test/regression.mjs`.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
